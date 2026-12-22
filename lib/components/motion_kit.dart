@@ -339,3 +339,193 @@ class _MotionShimmerState extends State<MotionShimmer>
     );
   }
 }
+
+/// Anime.js-style radial particle burst + elastic heart pop overlay.
+class MotionHeartBurst extends StatefulWidget {
+  final Color color;
+  final VoidCallback onComplete;
+
+  const MotionHeartBurst({
+    super.key,
+    required this.color,
+    required this.onComplete,
+  });
+
+  @override
+  State<MotionHeartBurst> createState() => _MotionHeartBurstState();
+}
+
+class _MotionHeartBurstState extends State<MotionHeartBurst>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 720),
+    )..forward().whenComplete(() {
+        if (mounted) widget.onComplete();
+      });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) {
+          final t = _ctrl.value;
+          final heartScale = t < 0.35
+              ? Curves.elasticOut.transform((t / 0.35).clamp(0.0, 1.0)) * 1.25
+              : (1.25 - (t - 0.35) * 0.6).clamp(0.0, 1.25);
+          final opacity = t < 0.65 ? 1.0 : ((1.0 - t) / 0.35).clamp(0.0, 1.0);
+
+          return Opacity(
+            opacity: opacity,
+            child: SizedBox(
+              width: 150,
+              height: 150,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CustomPaint(
+                    size: const Size(150, 150),
+                    painter: _ParticleBurstPainter(t, widget.color),
+                  ),
+                  Transform.scale(
+                    scale: heartScale,
+                    child: Icon(
+                      Icons.favorite_rounded,
+                      size: 62,
+                      color: widget.color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ParticleBurstPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  _ParticleBurstPainter(this.progress, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    const int count = 12;
+    final eased = MotionCurves.easeOutExpo.transform(progress);
+    final radius = 24.0 + eased * 48.0;
+    final dotSize = (1.0 - progress) * 5.0;
+
+    for (int i = 0; i < count; i++) {
+      final angle = (i / count) * 2 * math.pi;
+      final pos = Offset(
+        center.dx + math.cos(angle) * radius,
+        center.dy + math.sin(angle) * radius,
+      );
+      canvas.drawCircle(
+        pos,
+        dotSize.clamp(0.5, 6.0),
+        Paint()..color = (i.isEven ? color : Colors.white).withOpacity(1 - progress),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ParticleBurstPainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
+
+/// Animated Nothing OS dot-matrix wave backdrop.
+class MotionDotMatrixWave extends StatefulWidget {
+  final Color dotColor;
+  final double height;
+
+  const MotionDotMatrixWave({
+    super.key,
+    this.dotColor = const Color(0xFFD71921),
+    this.height = 54,
+  });
+
+  @override
+  State<MotionDotMatrixWave> createState() => _MotionDotMatrixWaveState();
+}
+
+class _MotionDotMatrixWaveState extends State<MotionDotMatrixWave>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: widget.height,
+      width: double.infinity,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) => CustomPaint(
+          painter: _DotWavePainter(_ctrl.value, widget.dotColor),
+        ),
+      ),
+    );
+  }
+}
+
+class _DotWavePainter extends CustomPainter {
+  final double phase;
+  final Color color;
+  _DotWavePainter(this.phase, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double spacing = 14.0;
+    final int cols = (size.width / spacing).floor();
+    final int rows = (size.height / spacing).floor();
+
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        final wave = math.sin((c * 0.35) + (phase * 2 * math.pi) + (r * 0.5));
+        final norm = (wave + 1) / 2;
+        final radius = 1.0 + norm * 1.6;
+        final opacity = 0.08 + norm * 0.25;
+        canvas.drawCircle(
+          Offset(c * spacing + 7, r * spacing + 7),
+          radius,
+          Paint()..color = color.withOpacity(opacity),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DotWavePainter oldDelegate) =>
+      oldDelegate.phase != phase;
+}

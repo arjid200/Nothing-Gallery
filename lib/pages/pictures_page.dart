@@ -290,10 +290,36 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Text(
-              title,
-              style: mainTextStyle(TextStyleType.albumTitle3)
-                  .copyWith(color: nothingRed, letterSpacing: 1.2, fontWeight: FontWeight.bold),
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: mainTextStyle(TextStyleType.albumTitle3).copyWith(
+                      color: nothingRed,
+                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MotionPageRoute(page: StoryPlayerPage(items: memories)),
+                    );
+                  },
+                  child: Row(
+                    children: [
+                      const Icon(Icons.play_arrow_rounded,
+                          size: 14, color: Colors.white70),
+                      Text(
+                        "PLAY STORY",
+                        style: mainTextStyle(TextStyleType.albumTitle3)
+                            .copyWith(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -388,9 +414,16 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
       return picturesPageWrapper(
           imageSelection,
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 6),
-                child: Row(
+            Stack(
+              children: [
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: MotionDotMatrixWave(height: 60),
+                  ),
+                ),
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 6),
+                    child: Row(
                   children: [
                     Text(
                       'TIMELINE',
@@ -432,14 +465,16 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
                         onPressed: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(
-                              builder: (_) => SearchPage(allAssets: assets),
+                            MotionPageRoute(
+                              page: SearchPage(allAssets: assets),
                             ),
                           );
                         },
                       ),
                   ],
                 )),
+              ],
+            ),
             _buildFilterPills(appStatus),
             _buildMemoriesStrip(),
             Expanded(

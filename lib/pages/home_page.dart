@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nothing_gallery/components/components.dart';
 import 'package:provider/provider.dart';
 
 import 'package:nothing_gallery/style.dart';
@@ -102,39 +103,114 @@ class _HomeState extends State<HomeWidget> with SingleTickerProviderStateMixin {
           initialIndex: 1,
           length: 2,
           child: Scaffold(
-            bottomNavigationBar: SizedBox(
-                height: navBarHeight + bottomHeight,
+            bottomNavigationBar: Container(
+                height: navBarHeight + 10 + bottomHeight,
+                decoration: const BoxDecoration(
+                  color: Color.fromRGBO(12, 14, 16, 0.96),
+                  border: Border(
+                    top: BorderSide(color: Colors.white10, width: 0.8),
+                  ),
+                ),
                 child: Column(children: [
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         flex: 4,
-                        child: Consumer<ImageSelection>(
-                            builder: (context, imageSelection, child) {
-                          return TabBar(
-                            controller: _tabController,
-                            indicatorColor: Colors.transparent,
-                            overlayColor:
-                                MaterialStateProperty.resolveWith<Color?>(
-                              (Set<MaterialState> states) {
-                                if (states.contains(MaterialState.pressed)) {
-                                  return Colors.white12;
-                                }
-                                return Colors.transparent;
+                        child: AnimatedBuilder(
+                          animation: _tabController,
+                          builder: (context, _) {
+                            final activeIdx = _tabController.index;
+                            return LayoutBuilder(
+                              builder: (context, constraints) {
+                                final itemW = constraints.maxWidth / _tabs.length;
+                                return Stack(
+                                  alignment: Alignment.centerLeft,
+                                  children: [
+                                    // Gooey sliding pill indicator
+                                    AnimatedPositioned(
+                                      duration:
+                                          const Duration(milliseconds: 340),
+                                      curve: MotionCurves.springBack,
+                                      left: activeIdx * itemW + 8,
+                                      width: itemW - 16,
+                                      height: 36,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: const Color.fromRGBO(
+                                              30, 34, 38, 1),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          border: Border.all(
+                                              color: Colors.white12, width: 1),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: nothingRed.withOpacity(0.18),
+                                              blurRadius: 12,
+                                              spreadRadius: 0,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    Row(
+                                      children: List.generate(_tabs.length, (i) {
+                                        final selected = activeIdx == i;
+                                        return Expanded(
+                                          child: MotionSpringPress(
+                                            onTap: () =>
+                                                _tabController.animateTo(i),
+                                            child: SizedBox(
+                                              height: 38,
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  AnimatedContainer(
+                                                    duration: const Duration(
+                                                        milliseconds: 220),
+                                                    width: selected ? 6 : 0,
+                                                    height: selected ? 6 : 0,
+                                                    margin: EdgeInsets.only(
+                                                        right:
+                                                            selected ? 6 : 0),
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                      color: nothingRed,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    HomeTabMenu.values[i].text,
+                                                    style: mainTextStyle(
+                                                            TextStyleType.navBar)
+                                                        .copyWith(
+                                                      fontWeight: selected
+                                                          ? FontWeight.bold
+                                                          : FontWeight.normal,
+                                                      color: selected
+                                                          ? Colors.white
+                                                          : Colors.white54,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                    ),
+                                  ],
+                                );
                               },
-                            ),
-                            labelStyle: mainTextStyle(TextStyleType.navBar),
-                            unselectedLabelStyle:
-                                mainTextStyle(TextStyleType.navBar),
-                            tabs: _tabs,
-                            labelColor: Colors.red,
-                          );
-                        }),
+                            );
+                          },
+                        ),
                       ),
                       Expanded(
                           flex: 1,
                           child: SizedBox(
-                              height: navBarHeight, child: homePopupMenu())),
+                              height: 38, child: homePopupMenu())),
                     ],
                   ),
                   SizedBox(height: bottomHeight)

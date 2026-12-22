@@ -11,3 +11,4 @@ export 'media_fast_scroller.dart';
 export 'collage_maker.dart';
 export 'motion_kit.dart';
 export 'pdf_exporter.dart';
+export 'batch_tools.dart';

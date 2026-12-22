@@ -205,6 +205,17 @@ class SingleItemBottomMenu extends StatelessWidget {
                   appStatus.removeFavorite([asset.id]);
                 } else {
                   appStatus.addFavorite([asset.id]);
+                  final overlay = Overlay.of(context);
+                  late OverlayEntry entry;
+                  entry = OverlayEntry(
+                    builder: (_) => Center(
+                      child: MotionHeartBurst(
+                        color: nothingRed,
+                        onComplete: () => entry.remove(),
+                      ),
+                    ),
+                  );
+                  overlay.insert(entry);
                 }
               },
               icon: appStatus.isFavorite(asset.id)

@@ -9,6 +9,7 @@ import 'package:nothing_gallery/classes/classes.dart';
 import 'package:nothing_gallery/components/components.dart';
 import 'package:nothing_gallery/constants/constants.dart';
 import 'package:nothing_gallery/main.dart';
+import 'package:nothing_gallery/pages/pages.dart';
 import 'package:nothing_gallery/style.dart';
 import 'package:nothing_gallery/util/util.dart';
 
@@ -320,6 +321,47 @@ class _SelectionMenuState extends State<SelectionMenu>
                   break;
                 case SelectedImageMenu.exportPdf:
                   await exportAssetsToPdf(context, selectedAssets);
+                  imageSelection.endSelection();
+                  break;
+                case SelectedImageMenu.story:
+                  final imgs = selectedAssets
+                      .where((a) => a.type == AssetType.image)
+                      .toList();
+                  if (imgs.length < 2) {
+                    Fluttertoast.showToast(
+                        msg: "Select at least 2 photos for a Story");
+                  } else {
+                    imageSelection.endSelection();
+                    Navigator.push(
+                      context,
+                      MotionPageRoute(page: StoryPlayerPage(items: imgs)),
+                    );
+                  }
+                  break;
+                case SelectedImageMenu.compare:
+                  final imgs = selectedAssets
+                      .where((a) => a.type == AssetType.image)
+                      .toList();
+                  if (imgs.length != 2) {
+                    Fluttertoast.showToast(
+                        msg: "Select exactly 2 photos to compare");
+                  } else {
+                    imageSelection.endSelection();
+                    Navigator.push(
+                      context,
+                      MotionPageRoute(
+                        page: ComparePhotosPage(
+                            first: imgs[0], second: imgs[1]),
+                      ),
+                    );
+                  }
+                  break;
+                case SelectedImageMenu.compress:
+                  await batchCompressPhotos(context, selectedAssets);
+                  imageSelection.endSelection();
+                  break;
+                case SelectedImageMenu.batchRename:
+                  await batchRenameAssets(context, selectedAssets);
                   imageSelection.endSelection();
                   break;
                 case SelectedImageMenu.lock:

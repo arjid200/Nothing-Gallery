@@ -75,6 +75,7 @@ class _PhotoEditorPageState extends State<PhotoEditorPage> {
 
   // Filters
   String _activeFilter = 'ORIGINAL';
+  bool _addWatermark = false;
 
   // Draw & Blur
   final List<_DrawStroke> _strokes = [];
@@ -287,10 +288,13 @@ class _PhotoEditorPageState extends State<PhotoEditorPage> {
       final double cropW = (_cropRect.width * transW * scale).clamp(16.0, 4096.0);
       final double cropH =
           (_cropRect.height * transH * scale).clamp(16.0, 4096.0);
+      final double wmH = _addWatermark ? math.max(56.0, cropH * 0.09) : 0.0;
 
       final ui.PictureRecorder recorder = ui.PictureRecorder();
       final Canvas canvas = Canvas(recorder);
 
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, cropW, cropH));
       canvas.translate(-_cropRect.left * transW * scale,
           -_cropRect.top * transH * scale);
       canvas.scale(scale, scale);
@@ -403,9 +407,40 @@ class _PhotoEditorPageState extends State<PhotoEditorPage> {
         );
       }
 
+      canvas.restore(); // undo crop clip & scale
+
+      if (_addWatermark && wmH > 0) {
+        canvas.drawRect(
+          Rect.fromLTWH(0, cropH, cropW, wmH),
+          Paint()..color = const Color(0xFF0E1012),
+        );
+        final wmPainter = TextPainter(
+          text: TextSpan(
+            text:
+                "SHOT ON NOTHING GALLERY  •  ${cropW.round()}×${cropH.round()}",
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: (wmH * 0.34).clamp(12.0, 32.0),
+              letterSpacing: 2.0,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        wmPainter.paint(
+          canvas,
+          Offset(24, cropH + (wmH - wmPainter.height) / 2),
+        );
+        canvas.drawCircle(
+          Offset(cropW - 28, cropH + wmH / 2),
+          (wmH * 0.14).clamp(4.0, 10.0),
+          Paint()..color = nothingRed,
+        );
+      }
+
       final ui.Picture pic = recorder.endRecording();
       final ui.Image outImg =
-          await pic.toImage(cropW.round(), cropH.round());
+          await pic.toImage(cropW.round(), (cropH + wmH).round());
       final ByteData? byteData =
           await outImg.toByteData(format: ui.ImageByteFormat.png);
 
@@ -448,6 +483,14 @@ class _PhotoEditorPageState extends State<PhotoEditorPage> {
           style: mainTextStyle(TextStyleType.gridPageTitle),
         ),
         actions: [
+          IconButton(
+            tooltip: "Nothing Watermark Frame",
+            icon: Icon(
+              Icons.branding_watermark_outlined,
+              color: _addWatermark ? nothingRed : Colors.white70,
+            ),
+            onPressed: () => setState(() => _addWatermark = !_addWatermark),
+          ),
           if (_strokes.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.undo_rounded, color: Colors.white70),

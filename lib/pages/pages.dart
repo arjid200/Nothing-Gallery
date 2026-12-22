@@ -16,3 +16,5 @@ export 'video_trimmer_page.dart';
 export 'search_page.dart';
 export 'local_media_viewer.dart';
 export 'storage_analyzer_page.dart';
+export 'compare_photos_page.dart';
+export 'story_player_page.dart';

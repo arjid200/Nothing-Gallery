@@ -32,7 +32,14 @@ class GridItemWidget extends StatelessWidget {
     }
   }
 
-  void onTap(ImageSelection imageSelection) async {
+  void onTap(ImageSelection imageSelection, AppStatus appStatus) async {
+    if (appStatus.isPickMode) {
+      final f = await asset.originFile;
+      if (f != null) {
+        await NativeGallery.finishWithPickedFile(f.path);
+      }
+      return;
+    }
     if (thumbnailSelection) {
       Navigator.pop(context, asset.id);
       return;
@@ -84,10 +91,17 @@ class GridItemWidget extends StatelessWidget {
 
       return Stack(
         children: <Widget>[
-          Hero(
-              tag: asset.id,
-              child: ThumbnailWidget(
-                  asset: asset, radius: radius, isOriginal: false)),
+          AnimatedScale(
+            scale: status == ImageWidgetStatus.selected ? 0.86 : 1.0,
+            duration: const Duration(milliseconds: 200),
+            curve: MotionCurves.springBack,
+            child: Hero(
+                tag: asset.id,
+                child: ThumbnailWidget(
+                    asset: asset,
+                    radius: status == ImageWidgetStatus.selected ? 10 : radius,
+                    isOriginal: false)),
+          ),
           Positioned.fill(
             child: Material(
               color: status == ImageWidgetStatus.selected
@@ -98,7 +112,7 @@ class GridItemWidget extends StatelessWidget {
                   customBorder: RoundedRectangleBorder(
                       borderRadius: BorderRadius.all(Radius.circular(radius))),
                   onTap: () {
-                    if (!appStatus.loading) onTap(imageSelection);
+                    if (!appStatus.loading) onTap(imageSelection, appStatus);
                   },
                   onLongPress: () {
                     if (!appStatus.loading) onLongPress(imageSelection);

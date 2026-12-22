@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nothing_gallery/components/motion_kit.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 class ThumbnailWidget extends StatelessWidget {
@@ -25,13 +26,19 @@ class ThumbnailWidget extends StatelessWidget {
               thumbnailFormat: ThumbnailFormat.jpeg,
               fit: BoxFit.cover,
               frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                if (frame == null) {
-                  // fallback to placeholder
-                  return Container(
-                    color: Colors.white12,
-                  );
-                }
-                return child;
+                if (wasSynchronouslyLoaded) return child;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (frame == null) MotionShimmer(borderRadius: radius),
+                    AnimatedOpacity(
+                      opacity: frame == null ? 0.0 : 1.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: MotionCurves.easeOutExpo,
+                      child: child,
+                    ),
+                  ],
+                );
               },
             )));
   }

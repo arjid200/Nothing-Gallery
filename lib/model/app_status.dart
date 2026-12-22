@@ -20,9 +20,11 @@ class AppStatus extends ChangeNotifier {
   int _trashRetentionDays = 30;
   int _timelineColCount = 4;
   bool _loading = false;
+  bool _isPickMode = false;
 
   int get activeTab => _activeTab;
   bool get loading => _loading;
+  bool get isPickMode => _isPickMode;
   List<String> get favoriteIds => _favoriteIds;
   List<String> get hiddenAblums => _hiddenAblums;
   List<String> get pinnedAlbums => _pinnedAlbums;
@@ -189,6 +191,11 @@ class AppStatus extends ChangeNotifier {
 
   void setLoading(bool loading) {
     _loading = loading;
+    notifyListeners();
+  }
+
+  void setPickMode(bool value) {
+    _isPickMode = value;
     notifyListeners();
   }
 

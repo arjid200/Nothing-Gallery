@@ -92,10 +92,16 @@ class _MainState extends State<MainApp> {
       setState(() {
         permissionChecked = permissionGranted = true;
         WidgetsBinding.instance.addPostFrameCallback((timeStamp) async {
-          Provider.of<AppStatus>(context, listen: false).initialize();
+          final appStatus = Provider.of<AppStatus>(context, listen: false);
+          appStatus.initialize();
           final intentInfo = await NativeGallery.getInitialIntent();
+          final String? action = intentInfo['action'] as String?;
           final String? resolvedPath = intentInfo['resolvedPath'] as String?;
           final String? mimeType = intentInfo['mimeType'] as String?;
+          if (action == 'android.intent.action.PICK' ||
+              action == 'android.intent.action.GET_CONTENT') {
+            appStatus.setPickMode(true);
+          }
           if (resolvedPath != null &&
               await File(resolvedPath).exists() &&
               mounted) {

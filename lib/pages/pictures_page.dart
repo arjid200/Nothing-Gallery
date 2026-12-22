@@ -30,6 +30,7 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
   int totalCount = 0;
   String activeFilter = 'ALL';
   bool _isLoadingImages = false;
+  bool _showScrollToTop = false;
 
   int startingIndex = 0;
 
@@ -39,6 +40,12 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(() {
+      final show = _scrollController.hasClients && _scrollController.offset > 600;
+      if (show != _showScrollToTop && mounted) {
+        setState(() => _showScrollToTop = show);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final albumInfoList = Provider.of<AlbumInfoList>(context, listen: false);
       final appStatus = Provider.of<AppStatus>(context, listen: false);
@@ -257,6 +264,67 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
                 child: SafeArea(child: child))));
   }
 
+  Widget _buildMemoriesStrip() {
+    if (activeFilter != 'ALL' || images.length < 10) {
+      return const SizedBox.shrink();
+    }
+    final now = DateTime.now();
+    var memories = images
+        .where((a) =>
+            a.createDateTime.month == now.month &&
+            a.createDateTime.day == now.day &&
+            a.createDateTime.year < now.year)
+        .take(10)
+        .toList();
+    String title = "ON THIS DAY";
+    if (memories.isEmpty) {
+      memories = images.take(8).toList();
+      title = "RECENT HIGHLIGHTS";
+    }
+    if (memories.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 86,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              title,
+              style: mainTextStyle(TextStyleType.albumTitle3)
+                  .copyWith(color: nothingRed, letterSpacing: 1.2, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: memories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (ctx, i) {
+                final item = memories[i];
+                return MotionStaggeredItem(
+                  index: i,
+                  child: MotionSpringPress(
+                    onTap: () =>
+                        openImagePage(context, i, memories.length, memories),
+                    child: SizedBox(
+                      width: 62,
+                      height: 62,
+                      child: ThumbnailWidget(
+                          asset: item, radius: 10, isOriginal: false),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFilterPills(AppStatus appStatus) {
     const filters = ['ALL', 'PHOTOS', 'VIDEOS', 'SCREENSHOTS', 'FAVORITES'];
     return SingleChildScrollView(
@@ -373,23 +441,60 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
                   ],
                 )),
             _buildFilterPills(appStatus),
+            _buildMemoriesStrip(),
             Expanded(
-              child: DateGroupedMediaGrid(
-                controller: _scrollController,
-                sections: sections,
-                crossAxisCount: timelineColCount,
-                onColumnCountChanged: (next) =>
-                    appStatus.setTimelineColCount(next),
-                onRefresh: updateTimeline,
-                emptyState: activeFilter != 'ALL'
-                    ? Center(
-                        child: Text(
-                          'NO $activeFilter FOUND',
-                          style: mainTextStyle(TextStyleType.gridPageTitle)
-                              .copyWith(color: Colors.white38),
-                        ),
-                      )
-                    : null,
+              child: Stack(
+                children: [
+                  DateGroupedMediaGrid(
+                    controller: _scrollController,
+                    sections: sections,
+                    crossAxisCount: timelineColCount,
+                    onColumnCountChanged: (next) =>
+                        appStatus.setTimelineColCount(next),
+                    onRefresh: updateTimeline,
+                    emptyState: activeFilter != 'ALL'
+                        ? Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const MotionPulseRing(
+                                  child: Icon(Icons.photo_library_outlined,
+                                      size: 42, color: Colors.white54),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'NO $activeFilter FOUND',
+                                  style: mainTextStyle(TextStyleType.gridPageTitle)
+                                      .copyWith(color: Colors.white38),
+                                ),
+                              ],
+                            ),
+                          )
+                        : null,
+                  ),
+                  Positioned(
+                    right: 16,
+                    bottom: 18,
+                    child: AnimatedScale(
+                      scale: _showScrollToTop ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: MotionCurves.springBack,
+                      child: FloatingActionButton.small(
+                        heroTag: 'timeline_top_fab',
+                        backgroundColor: const Color.fromRGBO(28, 32, 36, 0.94),
+                        foregroundColor: Colors.white,
+                        onPressed: () {
+                          _scrollController.animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 480),
+                            curve: MotionCurves.easeOutExpo,
+                          );
+                        },
+                        child: const Icon(Icons.keyboard_arrow_up_rounded),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ]));

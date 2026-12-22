@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:nothing_gallery/classes/classes.dart';
+import 'package:nothing_gallery/components/components.dart';
 import 'package:nothing_gallery/constants/constants.dart';
 import 'package:nothing_gallery/main.dart';
 import 'package:nothing_gallery/pages/local_media_viewer.dart';
@@ -280,8 +281,10 @@ class _TrashPageState extends State<TrashPage> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.delete_outline,
-                          size: 70, color: Colors.white24),
+                      const MotionPulseRing(
+                        child: Icon(Icons.delete_outline,
+                            size: 48, color: Colors.white54),
+                      ),
                       const SizedBox(height: 16),
                       Text(
                         "TRASH IS EMPTY",

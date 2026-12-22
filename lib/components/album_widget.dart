@@ -203,50 +203,44 @@ class AlbumWidget extends StatelessWidget {
     final isPinned = Provider.of<AppStatus>(context, listen: true)
         .isAlbumPinned(albumInfo.pathEntity.id);
 
-    return Column(
-      key: ValueKey(albumInfo.pathEntity.id),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Stack(
-          children: <Widget>[
-            ThumbnailWidget(
-                asset: albumInfo.thumbnailAsset,
-                radius: radius,
-                isOriginal: true),
-            if (isPinned)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.black54,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.push_pin_rounded,
-                      size: 14, color: nothingRed),
-                ),
-              ),
-            Positioned.fill(
-              child: Material(
-                  color: Colors.transparent,
-                  child: GestureDetector(
-                    child: InkWell(
-                      customBorder: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.all(Radius.circular(radius))),
-                      onTap: () {
-                        openAlbum(context, albumInfo);
-                      },
+    return MotionSpringPress(
+      onTap: () => openAlbum(context, albumInfo),
+      child: Column(
+        key: ValueKey(albumInfo.pathEntity.id),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Stack(
+            children: <Widget>[
+              ThumbnailWidget(
+                  asset: albumInfo.thumbnailAsset,
+                  radius: radius,
+                  isOriginal: true),
+              if (isPinned)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
                     ),
-                    onLongPressStart: (details) async {
-                      final offset = details.globalPosition;
-                      showPopupMenu(context, offset);
-                    },
-                  )),
-            ),
-          ],
-        ),
+                    child: const Icon(Icons.push_pin_rounded,
+                        size: 14, color: nothingRed),
+                  ),
+                ),
+              Positioned.fill(
+                child: Material(
+                    color: Colors.transparent,
+                    child: GestureDetector(
+                      onLongPressStart: (details) async {
+                        final offset = details.globalPosition;
+                        showPopupMenu(context, offset);
+                      },
+                    )),
+              ),
+            ],
+          ),
         Padding(
           padding: numCol == 2
               ? const EdgeInsets.fromLTRB(10, 5, 0, 0)
@@ -260,6 +254,7 @@ class AlbumWidget extends StatelessWidget {
           ),
         ),
       ],
+    ),
     );
   }
 }

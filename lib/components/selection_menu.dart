@@ -318,6 +318,10 @@ class _SelectionMenuState extends State<SelectionMenu>
                   await createCollageFromAssets(context, selectedAssets);
                   imageSelection.endSelection();
                   break;
+                case SelectedImageMenu.exportPdf:
+                  await exportAssetsToPdf(context, selectedAssets);
+                  imageSelection.endSelection();
+                  break;
                 case SelectedImageMenu.lock:
                   showDialog(
                     context: context,

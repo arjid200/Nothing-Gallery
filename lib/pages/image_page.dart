@@ -42,6 +42,7 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
   bool decorationVisible = true;
   bool _isSlideshow = false;
   int _quarterTurns = 0;
+  double _dragOffsetY = 0.0;
   Timer? _slideshowTimer;
 
   late AnimationController animationController;
@@ -144,20 +145,32 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
   }
 
   Widget imagePageWrapper(Widget child) {
+    final double dragProgress = (_dragOffsetY / 240.0).clamp(0.0, 1.0);
     return Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.black.withOpacity(1.0 - (dragProgress * 0.65)),
         body: WillPopScope(
             onWillPop: () async {
               if (Navigator.canPop(context)) Navigator.pop(context);
               return true;
             },
             child: GestureDetector(
+                onVerticalDragUpdate: (details) {
+                  if (details.delta.dy > 0 || _dragOffsetY > 0) {
+                    setState(() {
+                      _dragOffsetY = (_dragOffsetY + details.delta.dy)
+                          .clamp(0.0, 320.0);
+                    });
+                  }
+                },
                 onVerticalDragEnd: (details) {
                   final v = details.primaryVelocity ?? 0;
-                  if (v < -280 && images.isNotEmpty) {
+                  if ((v < -280 && _dragOffsetY < 20) && images.isNotEmpty) {
+                    setState(() => _dragOffsetY = 0.0);
                     showExifDetailsSheet(context, images[index]);
-                  } else if (v > 380) {
+                  } else if (_dragOffsetY > 110 || v > 420) {
                     if (Navigator.canPop(context)) Navigator.pop(context);
+                  } else {
+                    setState(() => _dragOffsetY = 0.0);
                   }
                 },
                 onTap: () => setState(() {
@@ -168,7 +181,13 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
                         toggleStatusBar(decorationVisible);
                       }
                     }),
-                child: child)));
+                child: Transform.translate(
+                  offset: Offset(0, _dragOffsetY),
+                  child: Transform.scale(
+                    scale: 1.0 - (dragProgress * 0.16),
+                    child: child,
+                  ),
+                ))));
   }
 
   @override

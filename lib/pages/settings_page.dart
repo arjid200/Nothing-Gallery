@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:nothing_gallery/style.dart';
 import 'package:nothing_gallery/main.dart';
+import 'package:nothing_gallery/pages/pages.dart';
 import 'package:nothing_gallery/components/components.dart';
 import 'package:nothing_gallery/constants/constants.dart';
 import 'package:nothing_gallery/classes/classes.dart';
@@ -522,6 +523,16 @@ class _SettingsState extends State<SettingsPage> {
                         excludeTimelineFolders(),
                         removeCustomThumbnails(),
                         setCustomSort(),
+                        inkwellRow(
+                          "Storage Analyzer & Cleanup",
+                          () {
+                            Navigator.push(
+                              context,
+                              MotionPageRoute(
+                                  page: const StorageAnalyzerPage()),
+                            );
+                          },
+                        ),
                         inkwellRow(
                           "Clear Thumbnail Cache",
                           () async {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 
 import 'package:nothing_gallery/main.dart';
+import 'package:nothing_gallery/pages/pages.dart';
 import 'package:nothing_gallery/style.dart';
 import 'package:nothing_gallery/classes/classes.dart';
 import 'package:nothing_gallery/components/components.dart';
@@ -267,6 +268,18 @@ class _AlbumsState extends LifecycleListenerState<AlbumsWidget>
                         ),
                         const Spacer(),
                         IconButton(
+                          tooltip: "Storage Analyzer",
+                          icon: const Icon(Icons.pie_chart_outline_rounded,
+                              size: 21),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MotionPageRoute(
+                                  page: const StorageAnalyzerPage()),
+                            );
+                          },
+                        ),
+                        IconButton(
                           tooltip: "Create New Album",
                           icon: const Icon(Icons.create_new_folder_outlined,
                               size: 22),
@@ -317,9 +330,14 @@ class _AlbumsState extends LifecycleListenerState<AlbumsWidget>
                                     crossAxisCount: albumsCol,
                                     childAspectRatio: 0.85,
                                     children: albums
-                                        .map((albumeInfo) => AlbumWidget(
-                                              albumInfo: albumeInfo,
-                                              numCol: albumsCol,
+                                        .asMap()
+                                        .entries
+                                        .map((entry) => MotionStaggeredItem(
+                                              index: entry.key,
+                                              child: AlbumWidget(
+                                                albumInfo: entry.value,
+                                                numCol: albumsCol,
+                                              ),
                                             ))
                                         .toList())),
                           ],

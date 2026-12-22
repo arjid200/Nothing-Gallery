@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -25,6 +27,28 @@ void showExifDetailsSheet(BuildContext context, AssetEntity asset) async {
   String? placeName;
   if (hasGps) {
     placeName = await NativeGallery.reverseGeocode(lat, lng);
+  }
+
+  List<List<int>>? histogram;
+  if (asset.type == AssetType.image && file != null && await file.exists()) {
+    try {
+      final bytes = await file.readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 64);
+      final frame = await codec.getNextFrame();
+      final raw = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (raw != null) {
+        final rBins = List<int>.filled(32, 0);
+        final gBins = List<int>.filled(32, 0);
+        final bBins = List<int>.filled(32, 0);
+        final data = raw.buffer.asUint8List();
+        for (int i = 0; i + 3 < data.length; i += 4) {
+          rBins[data[i] >> 3]++;
+          gBins[data[i + 1] >> 3]++;
+          bBins[data[i + 2] >> 3]++;
+        }
+        histogram = [rBins, gBins, bBins];
+      }
+    } catch (_) {}
   }
 
   String formatSize(int bytes) {
@@ -118,6 +142,22 @@ void showExifDetailsSheet(BuildContext context, AssetEntity asset) async {
                 ],
               ),
               const SizedBox(height: 20),
+              if (histogram != null) ...[
+                Container(
+                  height: 76,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: CustomPaint(
+                    size: const Size(double.infinity, 60),
+                    painter: _HistogramPainter(histogram!),
+                  ),
+                ),
+              ],
               _buildDetailRow(
                 icon: Icons.calendar_today_rounded,
                 title: "DATE & TIME",
@@ -261,4 +301,40 @@ Widget _buildDetailRow({
       ),
     ),
   );
+}
+
+class _HistogramPainter extends CustomPainter {
+  final List<List<int>> bins;
+  _HistogramPainter(this.bins);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    int maxVal = 1;
+    for (final ch in bins) {
+      for (final v in ch) {
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    final colors = [
+      Colors.redAccent.withOpacity(0.55),
+      Colors.greenAccent.withOpacity(0.55),
+      Colors.lightBlueAccent.withOpacity(0.55),
+    ];
+    final stepX = size.width / 31.0;
+
+    for (int c = 0; c < 3; c++) {
+      final path = Path()..moveTo(0, size.height);
+      for (int i = 0; i < 32; i++) {
+        final x = i * stepX;
+        final y = size.height - (bins[c][i] / maxVal) * size.height;
+        path.lineTo(x, y);
+      }
+      path.lineTo(size.width, size.height);
+      path.close();
+      canvas.drawPath(path, Paint()..color = colors[c]);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HistogramPainter oldDelegate) => false;
 }

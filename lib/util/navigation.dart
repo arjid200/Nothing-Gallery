@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nothing_gallery/components/components.dart';
 import 'package:nothing_gallery/model/model.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -8,8 +9,8 @@ import 'package:provider/provider.dart';
 void openSettings(BuildContext context) async {
   await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => const SettingsPage(),
+      MotionPageRoute(
+        page: const SettingsPage(),
       ));
 }
 
@@ -17,8 +18,8 @@ Future<void> openVideoPlayerPage(
     BuildContext context, AssetEntity video) async {
   await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => VideoPlayerPageWidget(
+      MotionPageRoute(
+        page: VideoPlayerPageWidget(
           video: video,
         ),
       ));
@@ -29,8 +30,8 @@ Future<void> openImagePage(
     {bool favoritesPage = false}) async {
   await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => ImagePageWidget(
+      MotionPageRoute(
+        page: ImagePageWidget(
             images: images,
             imageTotal: imageCount,
             index: index,

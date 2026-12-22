@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -184,7 +185,58 @@ class _AlbumsState extends LifecycleListenerState<AlbumsWidget>
             b.preloadImages[0].createDateTime.millisecondsSinceEpoch.compareTo(
                 a.preloadImages[0].createDateTime.millisecondsSinceEpoch));
     }
+    final pinnedIds = Provider.of<AppStatus>(context, listen: true).pinnedAlbums;
+    if (pinnedIds.isNotEmpty) {
+      final pinned = albums
+          .where((a) => pinnedIds.contains(a.pathEntity.id))
+          .toList();
+      final unpinned = albums
+          .where((a) => !pinnedIds.contains(a.pathEntity.id))
+          .toList();
+      return [...pinned, ...unpinned];
+    }
     return albums;
+  }
+
+  Future<void> _createNewEmptyAlbum() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color.fromRGBO(24, 28, 30, 1),
+        title:
+            Text("NEW ALBUM", style: mainTextStyle(TextStyleType.alertTitle)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: "Folder name in DCIM...",
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child:
+                Text("CANCEL", style: mainTextStyle(TextStyleType.buttonText)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: Text("CREATE",
+                style: mainTextStyle(TextStyleType.buttonText)
+                    .copyWith(color: nothingRed)),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    final dir = Directory('/storage/emulated/0/DCIM/$name');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    Fluttertoast.showToast(
+        msg: "Created folder DCIM/$name (move/copy photos into it)");
   }
 
   @override
@@ -214,6 +266,13 @@ class _AlbumsState extends LifecycleListenerState<AlbumsWidget>
                           style: mainTextStyle(TextStyleType.pageTitle),
                         ),
                         const Spacer(),
+                        IconButton(
+                          tooltip: "Create New Album",
+                          icon: const Icon(Icons.create_new_folder_outlined,
+                              size: 22),
+                          onPressed: _createNewEmptyAlbum,
+                        ),
+                        const SizedBox(width: 4),
                         sortMenu()
                       ],
                     )),

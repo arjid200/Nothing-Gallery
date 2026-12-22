@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:nothing_gallery/constants/constants.dart';
+import 'package:nothing_gallery/main.dart';
 import 'package:path_provider/path_provider.dart';
 
 class TrashedItem {
@@ -69,11 +71,15 @@ class TrashManager {
       final items = list.map((e) => TrashedItem.fromJson(e)).toList();
 
       final now = DateTime.now();
+      int retentionDays = 30;
+      try {
+        retentionDays = sharedPref.get(SharedPrefKeys.trashRetentionDays) as int;
+      } catch (_) {}
       final validItems = <TrashedItem>[];
       final expiredItems = <TrashedItem>[];
 
       for (final item in items) {
-        if (now.difference(item.deletedAt).inDays >= 30) {
+        if (now.difference(item.deletedAt).inDays >= retentionDays) {
           expiredItems.add(item);
         } else {
           final file = File(item.localPath);
@@ -271,5 +277,17 @@ class TrashManager {
   static Future<void> emptyTrash() async {
     final allItems = await getTrashedItems();
     await permanentlyDeleteMultiple(allItems);
+  }
+
+  static Future<int> getTotalTrashBytes() async {
+    final items = await getTrashedItems();
+    int total = 0;
+    for (final item in items) {
+      final f = File(item.localPath);
+      if (await f.exists()) {
+        total += await f.length();
+      }
+    }
+    return total;
   }
 }

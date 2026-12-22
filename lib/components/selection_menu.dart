@@ -70,7 +70,7 @@ class _SelectionMenuState extends State<SelectionMenu>
                     child: DialogBottomButton(
                         text: 'Create',
                         onTap: () => {
-                              newFolderName = textController.text,
+                              newFolderName = textController.text.trim(),
                               if (Navigator.canPop(context))
                                 {Navigator.pop(context)}
                             },
@@ -85,9 +85,8 @@ class _SelectionMenuState extends State<SelectionMenu>
     String createFolderPath = "/storage/emulated/0/DCIM/$newFolderName/";
     final dir = Directory(createFolderPath);
 
-    if ((await dir.exists())) {
-    } else {
-      await dir.create();
+    if (!(await dir.exists())) {
+      await dir.create(recursive: true);
     }
     return createFolderPath;
   }
@@ -100,11 +99,12 @@ class _SelectionMenuState extends State<SelectionMenu>
       List<AlbumInfo> albumList = [...albumInfoList.albums];
 
       if (albumList.isNotEmpty && widget.currentAlbum != null) {
-        AlbumInfo currentAlbum = albumList.firstWhere(
+        final matchIdx = albumList.indexWhere(
             (album) => album.pathEntity.id == widget.currentAlbum!.id);
-
-        albumList.remove(currentAlbum);
-        albumList.insert(0, currentAlbum);
+        if (matchIdx != -1) {
+          final currentAlbum = albumList.removeAt(matchIdx);
+          albumList.insert(0, currentAlbum);
+        }
       }
       return ListView.builder(
         controller: controller,
@@ -169,14 +169,13 @@ class _SelectionMenuState extends State<SelectionMenu>
                   imageSelection.endSelection();
 
                   if (files.isNotEmpty) {
-                    if (files.isNotEmpty) {
-                      if (copyFiles) {
-                        // eventController.sink.add(Event(EventType.assetCopied, movedFiles));
-                      } else {
-                        eventController.sink
-                            .add(Event(EventType.assetMoved, files));
-                      }
-                    }
+                    eventController.sink.add(Event(
+                        EventType.assetMoved, copyFiles ? <String>[] : files));
+                    Fluttertoast.showToast(
+                      msg: copyFiles
+                          ? "Copied ${files.length} item(s)"
+                          : "Moved ${files.length} item(s)",
+                    );
                   }
                 });
               });
@@ -213,7 +212,7 @@ class _SelectionMenuState extends State<SelectionMenu>
                     child: Column(
                       children: [
                         const SizedBox(height: 32),
-                        Text('Choose Album',
+                        Text(copyFiles ? 'Copy To Album' : 'Move To Album',
                             style: mainTextStyle(TextStyleType.moveToTitle)),
                         const SizedBox(height: 20),
                         Expanded(
@@ -248,8 +247,26 @@ class _SelectionMenuState extends State<SelectionMenu>
       List<AssetEntity> selectedAssets = widget.assets
           .where((element) => imageSelection.selectedIds.contains(element.id))
           .toList();
+      final bool allSelected = widget.assets.isNotEmpty &&
+          imageSelection.selectedIds.length >= widget.assets.length;
+
       return Row(children: [
         IconButton(
+          tooltip: allSelected ? "Deselect All" : "Select All",
+          onPressed: () {
+            if (allSelected) {
+              imageSelection.endSelection();
+            } else {
+              imageSelection.addSelection(
+                  widget.assets.map((e) => e.id).toList());
+            }
+          },
+          icon: Icon(
+            allSelected ? Icons.deselect_rounded : Icons.select_all_rounded,
+          ),
+        ),
+        IconButton(
+          tooltip: "Share",
           onPressed: () {
             shareFiles(selectedAssets);
           },
@@ -257,6 +274,7 @@ class _SelectionMenuState extends State<SelectionMenu>
         ),
         Consumer<AppStatus>(builder: (context, appStatus, child) {
           return IconButton(
+            tooltip: "Delete",
             onPressed: () async {
               List<String> deletedIds =
                   await onDelete(selectedAssets, imageSelection, useTrashBin);
@@ -267,80 +285,99 @@ class _SelectionMenuState extends State<SelectionMenu>
             icon: const Icon(Icons.delete),
           );
         }),
-        widget.showMore
-            ? PopupMenuButton<SelectedImageMenu>(
-                tooltip: '',
-                offset: const Offset(0, 50),
-                onSelected: (SelectedImageMenu item) {
-                  switch (item) {
-                    // Can't read files that are copied for some reason..
-                    // case SelectedImageMenu.copyTo:
-                    case SelectedImageMenu.moveTo:
-                      copyMoveAssetsPanel(context, false, selectedAssets);
-                      break;
-                    case SelectedImageMenu.lock:
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          backgroundColor:
-                              const Color.fromRGBO(24, 28, 30, 1),
-                          title: Text(
-                            "LOCK MEDIA",
-                            style: mainTextStyle(TextStyleType.alertTitle),
-                          ),
-                          content: Text(
-                            "Move ${selectedAssets.length} item(s) to the Locked Folder? They will be hidden from the gallery.",
-                            style: mainTextStyle(
-                                TextStyleType.settingsPageDescription),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: Text("CANCEL",
-                                  style: mainTextStyle(TextStyleType.buttonText)),
-                            ),
-                            TextButton(
-                              onPressed: () async {
-                                Navigator.pop(ctx);
-                                List<String> lockedIds = [];
-                                for (var asset in selectedAssets) {
-                                  final ok =
-                                      await LockedManager.moveToLocked(asset);
-                                  if (ok) lockedIds.add(asset.id);
-                                }
-                                imageSelection.endSelection();
-                                if (lockedIds.isNotEmpty) {
-                                  eventController.sink.add(Event(
-                                      EventType.assetDeleted, lockedIds));
-                                  Fluttertoast.showToast(
-                                      msg: "Moved to Locked Folder");
-                                }
-                              },
-                              child: Text(
-                                "LOCK",
-                                style: mainTextStyle(TextStyleType.buttonText)
-                                    .copyWith(color: Colors.redAccent),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                      break;
-                    default:
+        PopupMenuButton<SelectedImageMenu>(
+            tooltip: '',
+            offset: const Offset(0, 50),
+            color: const Color.fromRGBO(24, 28, 30, 1),
+            onSelected: (SelectedImageMenu item) async {
+              final appStatus = Provider.of<AppStatus>(context, listen: false);
+              switch (item) {
+                case SelectedImageMenu.copyTo:
+                  copyMoveAssetsPanel(context, true, selectedAssets);
+                  break;
+                case SelectedImageMenu.moveTo:
+                  copyMoveAssetsPanel(context, false, selectedAssets);
+                  break;
+                case SelectedImageMenu.favorite:
+                  final ids = selectedAssets.map((e) => e.id).toList();
+                  final allFav = ids.every((id) => appStatus.isFavorite(id));
+                  if (allFav) {
+                    appStatus.removeFavorite(ids);
+                    Fluttertoast.showToast(msg: "Removed from Favorites");
+                  } else {
+                    appStatus.addFavorite(ids);
+                    Fluttertoast.showToast(msg: "Added to Favorites");
                   }
-                },
-                itemBuilder: (BuildContext context) {
-                  return [
-                    for (final value in SelectedImageMenu.values)
-                      PopupMenuItem(
-                          value: value,
+                  imageSelection.endSelection();
+                  break;
+                case SelectedImageMenu.shareNoExif:
+                  await shareFiles(selectedAssets, stripExif: true);
+                  imageSelection.endSelection();
+                  break;
+                case SelectedImageMenu.collage:
+                  await createCollageFromAssets(context, selectedAssets);
+                  imageSelection.endSelection();
+                  break;
+                case SelectedImageMenu.lock:
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: const Color.fromRGBO(24, 28, 30, 1),
+                      title: Text(
+                        "LOCK MEDIA",
+                        style: mainTextStyle(TextStyleType.alertTitle),
+                      ),
+                      content: Text(
+                        "Move ${selectedAssets.length} item(s) to the Locked Folder? They will be hidden from the gallery.",
+                        style: mainTextStyle(
+                            TextStyleType.settingsPageDescription),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text("CANCEL",
+                              style: mainTextStyle(TextStyleType.buttonText)),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            Navigator.pop(ctx);
+                            List<String> lockedIds = [];
+                            for (var asset in selectedAssets) {
+                              final ok =
+                                  await LockedManager.moveToLocked(asset);
+                              if (ok) lockedIds.add(asset.id);
+                            }
+                            imageSelection.endSelection();
+                            if (lockedIds.isNotEmpty) {
+                              eventController.sink.add(
+                                  Event(EventType.assetDeleted, lockedIds));
+                              Fluttertoast.showToast(
+                                  msg: "Moved to Locked Folder");
+                            }
+                          },
                           child: Text(
-                            value.text,
-                            style: mainTextStyle(TextStyleType.popUpMenu),
-                          ))
-                  ];
-                })
-            : Container(),
+                            "LOCK",
+                            style: mainTextStyle(TextStyleType.buttonText)
+                                .copyWith(color: Colors.redAccent),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  break;
+              }
+            },
+            itemBuilder: (BuildContext context) {
+              return [
+                for (final value in SelectedImageMenu.values)
+                  PopupMenuItem(
+                      value: value,
+                      child: Text(
+                        value.text,
+                        style: mainTextStyle(TextStyleType.popUpMenu),
+                      ))
+              ];
+            }),
       ]);
     });
   }

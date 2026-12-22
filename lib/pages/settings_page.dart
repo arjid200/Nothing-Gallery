@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,9 +22,12 @@ class SettingsPage extends StatefulWidget {
 class _SettingsState extends State<SettingsPage> {
   bool initialIsTimeline = false;
   bool pinShortcuts = false;
+  bool useTrashBin = true;
   int numAlbumCol = 2;
   double rowHeight = 50;
   String version = "";
+  String cacheSizeLabel = "...";
+
   @override
   void initState() {
     super.initState();
@@ -37,13 +41,14 @@ class _SettingsState extends State<SettingsPage> {
             padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
             child: Row(
               children: [
-                Text(
-                  text,
-                  style: mainTextStyle(TextStyleType.settingsMenu),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: mainTextStyle(TextStyleType.settingsMenu),
+                  ),
                 ),
-                const Spacer(),
                 Switch(
-                    activeColor: Colors.red,
+                    activeColor: nothingRed,
                     activeTrackColor: Colors.white,
                     value: value,
                     onChanged: (onChanged) {
@@ -53,7 +58,7 @@ class _SettingsState extends State<SettingsPage> {
             )));
   }
 
-  Widget inkwellRow(String text, Function onTap) {
+  Widget inkwellRow(String text, Function onTap, {String? trailingText}) {
     return InkWell(
         onTap: () async {
           await onTap();
@@ -64,11 +69,19 @@ class _SettingsState extends State<SettingsPage> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
                 child: Row(
                   children: [
-                    Text(
-                      text,
-                      style: mainTextStyle(TextStyleType.settingsMenu),
+                    Expanded(
+                      child: Text(
+                        text,
+                        style: mainTextStyle(TextStyleType.settingsMenu),
+                      ),
                     ),
-                    const Spacer(),
+                    if (trailingText != null) ...[
+                      Text(
+                        trailingText,
+                        style: mainTextStyle(TextStyleType.settingsFineText),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     const Icon(
                       Icons.arrow_forward_ios_rounded,
                       size: 18,
@@ -82,13 +95,24 @@ class _SettingsState extends State<SettingsPage> {
         InitialScreen.timeline.tabIndex;
     pinShortcuts = sharedPref.get(SharedPrefKeys.pinShortcuts);
     numAlbumCol = sharedPref.get(SharedPrefKeys.albumsColCount);
+    useTrashBin = sharedPref.get(SharedPrefKeys.useTrashBin);
     setState(() {});
 
     PackageInfo.fromPlatform().then((PackageInfo packageInfo) {
-      setState(() {
-        version = "v${packageInfo.version}";
-      });
+      if (mounted) {
+        setState(() {
+          version = "v${packageInfo.version}";
+        });
+      }
     });
+
+    final bytes = await NativeGallery.getCacheSize();
+    if (mounted) {
+      setState(() {
+        cacheSizeLabel =
+            "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB";
+      });
+    }
   }
 
   Widget uiInitialScreen() {
@@ -171,13 +195,15 @@ class _SettingsState extends State<SettingsPage> {
                                         .contains(album.pathEntity.id))
                                     .map((album) => Row(
                                           children: [
-                                            Text(
-                                              album.pathEntity.name
-                                                  .toUpperCase(),
-                                              style: mainTextStyle(TextStyleType
-                                                  .settingsPageDescription),
+                                            Expanded(
+                                              child: Text(
+                                                album.pathEntity.name
+                                                    .toUpperCase(),
+                                                style: mainTextStyle(
+                                                    TextStyleType
+                                                        .settingsPageDescription),
+                                              ),
                                             ),
-                                            const Spacer(),
                                             IconButton(
                                                 onPressed: () {
                                                   appStatus.removeHiddenAlbum(
@@ -189,12 +215,49 @@ class _SettingsState extends State<SettingsPage> {
                                     .toList(),
                               );
                             })),
-                        const SizedBox(
-                          height: 10,
-                        )
+                        const SizedBox(height: 10)
                       ],
                     )));
           });
+    });
+  }
+
+  Widget excludeTimelineFolders() {
+    return inkwellRow("Exclude Folders from Timeline", () async {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          backgroundColor: const Color.fromRGBO(24, 28, 30, 1),
+          title: Text("Timeline Exclusions",
+              style: mainTextStyle(TextStyleType.alertTitle)),
+          content: Consumer2<AppStatus, AlbumInfoList>(
+            builder: (_, appStatus, albumInfoList, __) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: albumInfoList.albums.map((album) {
+                  final excluded = appStatus.excludedTimelineAlbums
+                      .contains(album.pathEntity.id);
+                  return CheckboxListTile(
+                    value: excluded,
+                    activeColor: nothingRed,
+                    title: Text(album.pathEntity.name,
+                        style: const TextStyle(color: Colors.white)),
+                    onChanged: (_) => appStatus
+                        .toggleExcludedTimelineAlbum(album.pathEntity.id),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text("DONE", style: mainTextStyle(TextStyleType.buttonText)),
+            ),
+          ],
+        ),
+      );
     });
   }
 
@@ -248,13 +311,15 @@ class _SettingsState extends State<SettingsPage> {
                                           .contains(album.pathEntity.id))
                                       .map((album) => Row(
                                             children: [
-                                              Text(
-                                                album.pathEntity.name
-                                                    .toUpperCase(),
-                                                style: mainTextStyle(TextStyleType
-                                                    .settingsPageDescription),
+                                              Expanded(
+                                                child: Text(
+                                                  album.pathEntity.name
+                                                      .toUpperCase(),
+                                                  style: mainTextStyle(
+                                                      TextStyleType
+                                                          .settingsPageDescription),
+                                                ),
                                               ),
-                                              const Spacer(),
                                               IconButton(
                                                   onPressed: () {
                                                     appStatus
@@ -272,9 +337,7 @@ class _SettingsState extends State<SettingsPage> {
                                 );
                               });
                             })),
-                        const SizedBox(
-                          height: 10,
-                        )
+                        const SizedBox(height: 10)
                       ],
                     )));
           });
@@ -308,7 +371,7 @@ class _SettingsState extends State<SettingsPage> {
                         Text("Develop",
                             style:
                                 mainTextStyle(TextStyleType.creditsCateogry)),
-                        Text("Daniel Choi",
+                        Text("Daniel Choi & arjid200",
                             style: mainTextStyle(TextStyleType.creditsName)),
                         const SizedBox(height: 10),
                         Text("Design",
@@ -371,58 +434,115 @@ class _SettingsState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return settingsWrapper(Column(children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const SizedBox(width: 10),
-          GestureDetector(
-              onTap: () {
-                if (Navigator.canPop(context)) Navigator.pop(context);
-              },
-              child: const Icon(Icons.arrow_back)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 20, 20, 20),
-            child: Text(
-              'SETTINGS',
-              style: mainTextStyle(TextStyleType.settingTitle),
+    return Consumer<AppStatus>(builder: (context, appStatus, _) {
+      return settingsWrapper(Column(children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const SizedBox(width: 10),
+            GestureDetector(
+                onTap: () {
+                  if (Navigator.canPop(context)) Navigator.pop(context);
+                },
+                child: const Icon(Icons.arrow_back)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 20, 20, 20),
+              child: Text(
+                'SETTINGS',
+                style: mainTextStyle(TextStyleType.settingTitle),
+              ),
             ),
-          ),
-        ],
-      ),
-      SingleChildScrollView(
-          child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 12, 0, 20),
-              child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    settingCategory("APPEARANCE"),
-                    const SizedBox(height: 6),
-                    uiInitialScreen(),
-                    const SizedBox(height: 3),
-                    pinButtons(),
-                    const SizedBox(height: 3),
-                    albumColumnCount(),
-                    const SizedBox(height: 6),
-                    const Divider(),
-                    const SizedBox(height: 12),
-                    settingCategory("CUSTOMIZATION"),
-                    const SizedBox(height: 3),
-                    showHiddenAlbums(),
-                    const SizedBox(height: 3),
-                    removeCustomThumbnails(),
-                    const SizedBox(height: 3),
-                    setCustomSort(),
-                    const SizedBox(height: 6),
-                    const Divider(),
-                    const SizedBox(height: 12),
-                    settingCategory("ABOUT"),
-                    const SizedBox(height: 3),
-                    versionInfo(),
-                    credits(),
-                    license(),
-                  ])))
-    ]));
+          ],
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+              child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 12, 0, 24),
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        settingCategory("APPEARANCE"),
+                        const SizedBox(height: 6),
+                        uiInitialScreen(),
+                        pinButtons(),
+                        albumColumnCount(),
+                        switchRow(rowHeight, "AMOLED Pure Black",
+                            (v) => appStatus.setAmoledBlack(v),
+                            appStatus.amoledBlack),
+                        switchRow(rowHeight, "Nothing Dot-Matrix Headers",
+                            (v) => appStatus.setDotMatrixHeaders(v),
+                            appStatus.dotMatrixHeaders),
+                        const SizedBox(height: 6),
+                        const Divider(),
+                        const SizedBox(height: 12),
+                        settingCategory("TRASH & PRIVACY"),
+                        const SizedBox(height: 6),
+                        switchRow(rowHeight, "Use Trash Bin", (v) {
+                          sharedPref.set(SharedPrefKeys.useTrashBin, v);
+                          setState(() => useTrashBin = v);
+                        }, useTrashBin),
+                        inkwellRow(
+                          "Trash Retention Period",
+                          () {
+                            showDialog(
+                              context: context,
+                              builder: (ctx) => SimpleDialog(
+                                title: Text("Trash Retention",
+                                    style: mainTextStyle(
+                                        TextStyleType.alertTitle)),
+                                children: [7, 14, 30, 60].map((d) {
+                                  return SimpleDialogOption(
+                                    onPressed: () {
+                                      appStatus.setTrashRetentionDays(d);
+                                      Navigator.pop(ctx);
+                                    },
+                                    child: Text("$d days",
+                                        style: mainTextStyle(
+                                            TextStyleType.settingsMenu)),
+                                  );
+                                }).toList(),
+                              ),
+                            );
+                          },
+                          trailingText: "${appStatus.trashRetentionDays} days",
+                        ),
+                        switchRow(rowHeight, "Biometric Unlock for Vault",
+                            (v) => appStatus.setBiometricEnabled(v),
+                            appStatus.biometricEnabled),
+                        switchRow(rowHeight, "Auto-Lock Vault on Background",
+                            (v) => appStatus.setAutoLockVault(v),
+                            appStatus.autoLockVault),
+                        const SizedBox(height: 6),
+                        const Divider(),
+                        const SizedBox(height: 12),
+                        settingCategory("CUSTOMIZATION & STORAGE"),
+                        const SizedBox(height: 3),
+                        showHiddenAlbums(),
+                        excludeTimelineFolders(),
+                        removeCustomThumbnails(),
+                        setCustomSort(),
+                        inkwellRow(
+                          "Clear Thumbnail Cache",
+                          () async {
+                            await NativeGallery.clearCache();
+                            PaintingBinding.instance.imageCache.clear();
+                            Fluttertoast.showToast(msg: "Cache cleared");
+                            getInfo();
+                          },
+                          trailingText: cacheSizeLabel,
+                        ),
+                        const SizedBox(height: 6),
+                        const Divider(),
+                        const SizedBox(height: 12),
+                        settingCategory("ABOUT"),
+                        const SizedBox(height: 3),
+                        versionInfo(),
+                        credits(),
+                        license(),
+                      ]))),
+        )
+      ]));
+    });
   }
 }

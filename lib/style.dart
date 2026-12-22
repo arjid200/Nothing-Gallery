@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:nothing_gallery/constants/constants.dart';
+import 'package:nothing_gallery/main.dart';
+
+const Color nothingRed = Color(0xFFD71921);
 
 enum TextStyleType {
   // HomePageWidget
@@ -49,8 +53,24 @@ enum TextStyleType {
 }
 
 TextStyle mainTextStyle(TextStyleType style) {
+  bool useDotMatrix = false;
+  try {
+    useDotMatrix = sharedPref.get(SharedPrefKeys.dotMatrixHeaders) == true;
+  } catch (_) {}
+
+  final bool isHeader = style == TextStyleType.pageTitle ||
+      style == TextStyleType.gridPageTitle ||
+      style == TextStyleType.settingTitle ||
+      style == TextStyleType.alertTitle;
+
+  final String? family = (useDotMatrix && isHeader)
+      ? GoogleFonts.spaceMono().fontFamily
+      : GoogleFonts.spaceGrotesk().fontFamily;
+
   return TextStyle(
-      color: style.color,
-      fontSize: style.fontSize,
-      fontFamily: GoogleFonts.spaceGrotesk().fontFamily);
+    color: style.color,
+    fontSize: style.fontSize,
+    fontFamily: family,
+    letterSpacing: (useDotMatrix && isHeader) ? 1.8 : null,
+  );
 }

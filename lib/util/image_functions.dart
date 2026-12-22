@@ -49,6 +49,7 @@ Future<List<String>> moveCopyFiles(List<AssetEntity> moveEntityList,
 
     if (copyFiles) {
       sourceFile.copySync(newPath);
+      await NativeGallery.scanFile(newPath);
     } else {
       try {
         await sourceFile.rename(newPath);
@@ -56,6 +57,8 @@ Future<List<String>> moveCopyFiles(List<AssetEntity> moveEntityList,
         await sourceFile.copy(newPath);
         await sourceFile.delete();
       }
+      await NativeGallery.scanFile(sourceFile.path);
+      await NativeGallery.scanFile(newPath);
     }
   }
 
@@ -86,17 +89,32 @@ Future<List<String>> confirmDelete(
   return result;
 }
 
-Future<void> shareFiles(List<AssetEntity> images) async {
+Future<void> shareFiles(List<AssetEntity> images,
+    {bool stripExif = false}) async {
   List<String> paths = [];
+  Directory? tempDir;
+  if (stripExif) {
+    tempDir = await getTemporaryDirectory();
+  }
 
   for (AssetEntity image in images) {
     File? file = await image.originFile;
     if (file != null) {
-      paths.add(file.path);
+      if (stripExif && image.type == AssetType.image && tempDir != null) {
+        final String cleanName =
+            'clean_${DateTime.now().millisecondsSinceEpoch}_${paths.length}.jpg';
+        final String destPath = '${tempDir.path}/$cleanName';
+        final ok = await NativeGallery.stripExifAndCopy(file.path, destPath);
+        paths.add(ok ? destPath : file.path);
+      } else {
+        paths.add(file.path);
+      }
     }
   }
 
-  Share.shareXFiles(paths.map((path) => XFile(path)).toList());
+  if (paths.isNotEmpty) {
+    await Share.shareXFiles(paths.map((path) => XFile(path)).toList());
+  }
 }
 
 Future<File?> moveToTrash(AssetEntity entity) async {

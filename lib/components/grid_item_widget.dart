@@ -59,6 +59,12 @@ class GridItemWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String duration = '';
+    final String lowerTitle = (asset.title ?? '').toLowerCase();
+    final bool isGif = asset.type == AssetType.image && lowerTitle.endsWith('.gif');
+    final bool isRaw = asset.type == AssetType.image &&
+        (lowerTitle.endsWith('.dng') ||
+            lowerTitle.endsWith('.raw') ||
+            lowerTitle.endsWith('.arw'));
 
     if (asset.type == AssetType.video) {
       duration =
@@ -105,7 +111,7 @@ class GridItemWidget extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  //** video duration (Top Left) **//
+                  //** video duration / GIF / RAW badge (Top Left) **//
                   asset.type == AssetType.video
                       ? Row(
                           children: [
@@ -121,7 +127,25 @@ class GridItemWidget extends StatelessWidget {
                                     mainTextStyle(TextStyleType.videoDuration))
                           ],
                         )
-                      : Container(),
+                      : (isGif || isRaw)
+                          ? Container(
+                              margin: const EdgeInsets.all(4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                isGif ? 'GIF' : 'RAW',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            )
+                          : Container(),
                   const Spacer(),
                   //** selection status (Top right) **//
                   status == ImageWidgetStatus.normal

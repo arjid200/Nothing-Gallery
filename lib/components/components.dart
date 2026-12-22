@@ -8,3 +8,4 @@ export 'left_widget_button.dart';
 export 'dialog_bottom_button.dart';
 export 'exif_details_sheet.dart';
 export 'media_fast_scroller.dart';
+export 'collage_maker.dart';

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:nothing_gallery/classes/classes.dart';
+import 'package:nothing_gallery/pages/pages.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:provider/provider.dart';
 
@@ -27,7 +28,6 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
 
   Map<DateTime, List<AssetEntity>> dateMap = {};
   int totalCount = 0;
-  int timelineColCount = 4;
   String activeFilter = 'ALL';
   bool _isLoadingImages = false;
 
@@ -78,7 +78,8 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
             break;
           case EventType.pictureOpen:
             if (appStatus.activeTab == InitialScreen.timeline.tabIndex) {
-              final sections = _computeSections(appStatus);
+              final sections = _computeSections(appStatus,
+                  Provider.of<AlbumInfoList>(context, listen: false));
               final orderedImages = collectOrderedImages(sections);
               final int idx = orderedImages.indexWhere(
                   (img) => img.id == (event.details as AssetEntity).id);
@@ -211,17 +212,33 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
     await checkNewAssets();
   }
 
-  List<DateSection> _computeSections(AppStatus appStatus) {
+  List<DateSection> _computeSections(
+      AppStatus appStatus, AlbumInfoList albumInfoList) {
+    final excludedNames = albumInfoList.albums
+        .where((a) => appStatus.excludedTimelineAlbums.contains(a.pathEntity.id))
+        .map((a) => a.pathEntity.name.toLowerCase())
+        .toSet();
+
     bool Function(AssetEntity)? predicate;
-    if (activeFilter == 'PHOTOS') {
-      predicate = (a) => a.type == AssetType.image;
-    } else if (activeFilter == 'VIDEOS') {
-      predicate = (a) => a.type == AssetType.video;
-    } else if (activeFilter == 'SCREENSHOTS') {
-      predicate = (a) => (a.title ?? '').toLowerCase().contains('screenshot');
-    } else if (activeFilter == 'FAVORITES') {
-      predicate = (a) => appStatus.isFavorite(a.id);
-    }
+    predicate = (a) {
+      if (excludedNames.isNotEmpty) {
+        final rel = (a.relativePath ?? '').toLowerCase();
+        for (final name in excludedNames) {
+          if (rel.contains(name)) return false;
+        }
+      }
+      if (activeFilter == 'PHOTOS') {
+        return a.type == AssetType.image;
+      } else if (activeFilter == 'VIDEOS') {
+        return a.type == AssetType.video;
+      } else if (activeFilter == 'SCREENSHOTS') {
+        return (a.title ?? '').toLowerCase().contains('screenshot') ||
+            (a.relativePath ?? '').toLowerCase().contains('screenshot');
+      } else if (activeFilter == 'FAVORITES') {
+        return appStatus.isFavorite(a.id);
+      }
+      return true;
+    };
     return buildDateSections(dateMap, filter: predicate);
   }
 
@@ -294,53 +311,65 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
   Widget build(BuildContext context) {
     super.build(context);
 
-    return Consumer2<ImageSelection, AppStatus>(
-        builder: (context, imageSelection, appStatus, child) {
-      final List<DateSection> sections = _computeSections(appStatus);
+    return Consumer3<ImageSelection, AppStatus, AlbumInfoList>(
+        builder: (context, imageSelection, appStatus, albumInfoList, child) {
+      final int timelineColCount = appStatus.timelineColCount;
+      final List<DateSection> sections =
+          _computeSections(appStatus, albumInfoList);
 
       return picturesPageWrapper(
           imageSelection,
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 6),
                 child: Row(
                   children: [
                     Text(
                       'TIMELINE',
                       style: mainTextStyle(TextStyleType.pageTitle),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     IconButton(
                       icon: Icon(
                         timelineColCount == 4
                             ? Icons.grid_view_rounded
                             : timelineColCount == 3
                                 ? Icons.view_comfy_alt_outlined
-                                : Icons.view_column_outlined,
+                                : timelineColCount == 5
+                                    ? Icons.apps_rounded
+                                    : Icons.view_column_outlined,
                         size: 20,
                         color: Colors.white70,
                       ),
                       tooltip: "Grid columns: $timelineColCount",
                       onPressed: () {
-                        setState(() {
-                          if (timelineColCount == 4) {
-                            timelineColCount = 3;
-                          } else if (timelineColCount == 3) {
-                            timelineColCount = 2;
-                          } else {
-                            timelineColCount = 4;
-                          }
-                        });
+                        final next = timelineColCount >= 5
+                            ? 2
+                            : timelineColCount + 1;
+                        appStatus.setTimelineColCount(next);
                       },
                     ),
                     const Spacer(),
-                    imageSelection.selectionMode
-                        ? SelectionMenu(
-                            assets: assets,
-                            showMore: false,
-                            currentAlbum: null,
-                          )
-                        : Container()
+                    if (imageSelection.selectionMode)
+                      SelectionMenu(
+                        assets: assets,
+                        showMore: true,
+                        currentAlbum: null,
+                      )
+                    else
+                      IconButton(
+                        tooltip: "Search, Places & Cleanup",
+                        icon: const Icon(Icons.search_rounded,
+                            color: Colors.white),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => SearchPage(allAssets: assets),
+                            ),
+                          );
+                        },
+                      ),
                   ],
                 )),
             _buildFilterPills(appStatus),
@@ -349,6 +378,8 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
                 controller: _scrollController,
                 sections: sections,
                 crossAxisCount: timelineColCount,
+                onColumnCountChanged: (next) =>
+                    appStatus.setTimelineColCount(next),
                 onRefresh: updateTimeline,
                 emptyState: activeFilter != 'ALL'
                     ? Center(

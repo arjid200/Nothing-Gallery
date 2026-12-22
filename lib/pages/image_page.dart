@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
@@ -39,6 +40,9 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
   int imageTotal = 0;
   List<AssetEntity> images = [];
   bool decorationVisible = true;
+  bool _isSlideshow = false;
+  int _quarterTurns = 0;
+  Timer? _slideshowTimer;
 
   late AnimationController animationController;
   late Animation fadeAnimation;
@@ -61,25 +65,25 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
         eventController.stream.asBroadcastStream().listen((event) {
       switch (validateEventType(event)) {
         case EventType.favoriteRemoved:
-          if (widget.favoritesPage) {
+          if (widget.favoritesPage && images.isNotEmpty) {
             images.removeAt(index);
-            if (images.length == index) {
+            if (index >= images.length && index > 0) {
               index--;
             }
-            imageTotal -= 1;
+            imageTotal = images.length;
             setState(() {});
           }
           break;
         case EventType.assetMoved:
         case EventType.assetDeleted:
-          if (images.length == index) {
-            index--;
+          if (images.isNotEmpty) {
+            images.removeAt(index);
+            if (index >= images.length && index > 0) {
+              index--;
+            }
+            imageTotal = images.length;
+            setState(() {});
           }
-          images.removeAt(index);
-
-          imageTotal -= 1;
-
-          setState(() {});
           break;
         default:
       }
@@ -94,19 +98,44 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
     }
   }
 
+  void _toggleSlideshow() {
+    if (_isSlideshow) {
+      _slideshowTimer?.cancel();
+      setState(() => _isSlideshow = false);
+    } else {
+      setState(() {
+        _isSlideshow = true;
+        decorationVisible = false;
+      });
+      toggleStatusBar(false);
+      _slideshowTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (!mounted || images.isEmpty) return;
+        final nextPage = (index + 1) % images.length;
+        widget.pageController.animateToPage(
+          nextPage,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeInOut,
+        );
+      });
+    }
+  }
+
   @override
   void dispose() {
-    super.dispose();
+    _slideshowTimer?.cancel();
     animationController.dispose();
     eventSubscription?.cancel();
     toggleStatusBar(true);
+    super.dispose();
   }
 
   PhotoViewGalleryPageOptions _buildItem(BuildContext context, int index) {
     Size orientatedSize = images[index].orientatedSize;
+    final double w = orientatedSize.width <= 0 ? 1080 : orientatedSize.width;
+    final double h = orientatedSize.height <= 0 ? 1920 : orientatedSize.height;
     return PhotoViewGalleryPageOptions(
-        minScale: min(MediaQuery.of(context).size.width / orientatedSize.width,
-            MediaQuery.of(context).size.height / orientatedSize.height),
+        minScale: min(MediaQuery.of(context).size.width / w,
+            MediaQuery.of(context).size.height / h),
         imageProvider: AssetEntityImage(images[index], isOriginal: true,
             loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
@@ -116,6 +145,7 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
 
   Widget imagePageWrapper(Widget child) {
     return Scaffold(
+        backgroundColor: Colors.black,
         body: WillPopScope(
             onWillPop: () async {
               if (Navigator.canPop(context)) Navigator.pop(context);
@@ -123,15 +153,20 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
             },
             child: GestureDetector(
                 onVerticalDragEnd: (details) {
-                  if (details.primaryVelocity != null &&
-                      details.primaryVelocity! < -250 &&
-                      images.isNotEmpty) {
+                  final v = details.primaryVelocity ?? 0;
+                  if (v < -280 && images.isNotEmpty) {
                     showExifDetailsSheet(context, images[index]);
+                  } else if (v > 380) {
+                    if (Navigator.canPop(context)) Navigator.pop(context);
                   }
                 },
                 onTap: () => setState(() {
-                      decorationVisible = !decorationVisible;
-                      toggleStatusBar(decorationVisible);
+                      if (_isSlideshow) {
+                        _toggleSlideshow();
+                      } else {
+                        decorationVisible = !decorationVisible;
+                        toggleStatusBar(decorationVisible);
+                      }
                     }),
                 child: child)));
   }
@@ -142,94 +177,165 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
     var bottom = MediaQuery.of(context).viewPadding.bottom;
 
     if (images.isEmpty) {
-      Future.microtask(() => Navigator.pop(context));
+      Future.microtask(() {
+        if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+      });
       return Container();
     } else {
+      final current = images[index];
+      final dateStr =
+          DateFormat('MMM d, yyyy • h:mm a').format(current.createDateTime);
+      final isGif = (current.title ?? '').toLowerCase().endsWith('.gif');
+
       return imagePageWrapper(Stack(children: <Widget>[
         Hero(
-          tag: images[index].id,
-          child: PhotoViewGallery.builder(
-            pageController: widget.pageController,
-            loadingBuilder: (context, event) {
-              return Image(
-                  fit: BoxFit.contain,
-                  image: AssetEntityImageProvider(
-                    images[index],
-                    isOriginal: false,
-                  ));
-            },
-            allowImplicitScrolling: true,
-            itemCount: imageTotal,
-            builder: _buildItem,
-            onPageChanged: (index) => setState(() {
-              this.index = index;
-            }),
+          tag: current.id,
+          child: RotatedBox(
+            quarterTurns: _quarterTurns,
+            child: PhotoViewGallery.builder(
+              pageController: widget.pageController,
+              loadingBuilder: (context, event) {
+                return Image(
+                    fit: BoxFit.contain,
+                    image: AssetEntityImageProvider(
+                      current,
+                      isOriginal: false,
+                    ));
+              },
+              allowImplicitScrolling: true,
+              itemCount: imageTotal,
+              builder: _buildItem,
+              onPageChanged: (newIdx) => setState(() {
+                index = newIdx;
+                _quarterTurns = 0;
+              }),
+            ),
           ),
         ),
         AnimatedOpacity(
             opacity: decorationVisible ? 1.0 : 0.0,
-            duration: const Duration(milliseconds: 500),
-            child: Column(
-              children: [
-                Container(
-                  height: height,
-                  color: const Color.fromARGB(150, 0, 0, 0),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.00, 0.3, 1],
-                      colors: [
-                        Color.fromARGB(150, 0, 0, 0),
-                        Color.fromARGB(130, 0, 0, 0),
-                        Colors.transparent,
-                      ],
-                    ),
+            duration: const Duration(milliseconds: 250),
+            child: IgnorePointer(
+              ignoring: !decorationVisible,
+              child: Column(
+                children: [
+                  Container(
+                    height: height,
+                    color: const Color.fromARGB(150, 0, 0, 0),
                   ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                          onPressed: () {
-                            if (Navigator.canPop(context)) {
-                              Navigator.pop(context);
-                            }
-                          },
-                          icon: const Icon(Icons.arrow_back)),
-                      Text(
-                        "${index + 1}/$imageTotal",
-                        style: mainTextStyle(TextStyleType.imageIndex),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 12),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.00, 0.4, 1],
+                        colors: [
+                          Color.fromARGB(170, 0, 0, 0),
+                          Color.fromARGB(130, 0, 0, 0),
+                          Colors.transparent,
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.00, 1],
-                      colors: [
-                        Colors.transparent,
-                        Color.fromARGB(150, 0, 0, 0),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                            onPressed: () {
+                              if (Navigator.canPop(context)) {
+                                Navigator.pop(context);
+                              }
+                            },
+                            icon: const Icon(Icons.arrow_back)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    dateStr,
+                                    style: mainTextStyle(
+                                            TextStyleType.buttonText)
+                                        .copyWith(fontWeight: FontWeight.bold),
+                                  ),
+                                  if (isGif) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: nothingRed,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: const Text(
+                                        "GIF",
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              Text(
+                                "${index + 1}/$imageTotal • ${current.width}×${current.height}",
+                                style: mainTextStyle(TextStyleType.albumTitle2)
+                                    .copyWith(color: Colors.white60),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: "Rotate View",
+                          onPressed: () {
+                            setState(() =>
+                                _quarterTurns = (_quarterTurns + 1) % 4);
+                          },
+                          icon: const Icon(Icons.rotate_90_degrees_cw_rounded,
+                              size: 20),
+                        ),
+                        IconButton(
+                          tooltip: "Slideshow",
+                          onPressed: _toggleSlideshow,
+                          icon: Icon(
+                            _isSlideshow
+                                ? Icons.pause_circle_outline_rounded
+                                : Icons.slideshow_rounded,
+                            size: 22,
+                            color: _isSlideshow ? nothingRed : Colors.white,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  child: SingleItemBottomMenu(
-                    asset: images[index],
-                    popOnDelete: false,
-                    parentContext: context,
-                    favoritesPage: widget.favoritesPage,
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.00, 1],
+                        colors: [
+                          Colors.transparent,
+                          Color.fromARGB(170, 0, 0, 0),
+                        ],
+                      ),
+                    ),
+                    child: SingleItemBottomMenu(
+                      asset: current,
+                      popOnDelete: false,
+                      parentContext: context,
+                      favoritesPage: widget.favoritesPage,
+                    ),
                   ),
-                ),
-                SizedBox(
-                  height: bottom,
-                )
-              ],
+                  SizedBox(
+                    height: bottom,
+                  )
+                ],
+              ),
             ))
       ]));
     }

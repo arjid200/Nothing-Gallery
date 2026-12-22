@@ -2,6 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:nothing_gallery/classes/classes.dart';
+import 'package:nothing_gallery/constants/constants.dart';
+import 'package:nothing_gallery/main.dart';
+import 'package:nothing_gallery/pages/local_media_viewer.dart';
 import 'package:nothing_gallery/style.dart';
 
 class LockedPage extends StatefulWidget {
@@ -11,10 +14,11 @@ class LockedPage extends StatefulWidget {
   State<LockedPage> createState() => _LockedPageState();
 }
 
-class _LockedPageState extends State<LockedPage> {
+class _LockedPageState extends LifecycleListenerState<LockedPage> {
   bool isUnlocked = false;
   bool hasExistingPin = false;
   bool isSettingPin = false;
+  bool canUseBiometric = false;
   String enteredPin = '';
   String setupPinFirst = '';
 
@@ -31,11 +35,32 @@ class _LockedPageState extends State<LockedPage> {
 
   Future<void> checkPinStatus() async {
     final hasPin = await LockedManager.hasPin();
-    setState(() {
-      hasExistingPin = hasPin;
-      isSettingPin = !hasPin;
-      isLoading = false;
-    });
+    final bioAvailable = await NativeGallery.canAuthenticateBiometric();
+    bool bioPref = true;
+    try {
+      bioPref = sharedPref.get(SharedPrefKeys.biometricEnabled) == true;
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        hasExistingPin = hasPin;
+        isSettingPin = !hasPin;
+        canUseBiometric = hasPin && bioAvailable && bioPref;
+        isLoading = false;
+      });
+    }
+
+    if (hasPin && bioAvailable && bioPref) {
+      _tryBiometric();
+    }
+  }
+
+  Future<void> _tryBiometric() async {
+    final ok = await NativeGallery.authenticateBiometric();
+    if (ok && mounted) {
+      setState(() => isUnlocked = true);
+      await loadLockedItems();
+    }
   }
 
   Future<void> loadLockedItems() async {
@@ -60,19 +85,19 @@ class _LockedPageState extends State<LockedPage> {
     if (enteredPin.length == 4) {
       if (isSettingPin) {
         if (setupPinFirst.isEmpty) {
-          // First entry done, ask to confirm
           setState(() {
             setupPinFirst = enteredPin;
             enteredPin = '';
           });
         } else {
-          // Confirm PIN
           if (enteredPin == setupPinFirst) {
             await LockedManager.setPin(enteredPin);
             Fluttertoast.showToast(msg: "PIN set successfully");
             setState(() {
               isUnlocked = true;
               isSettingPin = false;
+              setupPinFirst = '';
+              enteredPin = '';
             });
             await loadLockedItems();
           } else {
@@ -84,11 +109,11 @@ class _LockedPageState extends State<LockedPage> {
           }
         }
       } else {
-        // Verifying existing PIN
         final valid = await LockedManager.verifyPin(enteredPin);
         if (valid) {
           setState(() {
             isUnlocked = true;
+            enteredPin = '';
           });
           await loadLockedItems();
         } else {
@@ -130,6 +155,10 @@ class _LockedPageState extends State<LockedPage> {
     for (final item in targets) {
       final ok = await LockedManager.unlockItem(item);
       if (ok) unlocked++;
+    }
+
+    if (unlocked > 0) {
+      eventController.sink.add(Event(EventType.assetMoved, []));
     }
 
     Fluttertoast.showToast(
@@ -178,65 +207,39 @@ class _LockedPageState extends State<LockedPage> {
     }
   }
 
-  void openPreview(LockedItem item) {
+  void openPreview(int index) {
+    final viewerItems = lockedItems
+        .map((e) => LocalMediaItem(
+              id: e.id,
+              filename: e.filename,
+              localPath: e.localPath,
+              isVideo: e.isVideo,
+            ))
+        .toList();
+
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (ctx) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.black,
-            title: Text(item.filename,
-                style: mainTextStyle(TextStyleType.picturesDateTaken),
-                overflow: TextOverflow.ellipsis),
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              child: Image.file(
-                File(item.localPath),
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Icon(
-                  Icons.broken_image,
-                  color: Colors.white54,
-                  size: 60,
-                ),
-              ),
-            ),
-          ),
-          bottomNavigationBar: Container(
-            color: const Color.fromRGBO(24, 28, 30, 1),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final success = await LockedManager.unlockItem(item);
-                    if (success) {
-                      Fluttertoast.showToast(msg: "Unlocked to Gallery");
-                      loadLockedItems();
-                    }
-                  },
-                  icon: const Icon(Icons.lock_open, color: Colors.white),
-                  label: Text("UNLOCK",
-                      style: mainTextStyle(TextStyleType.buttonText)),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await LockedManager.deleteLockedItem(item);
-                    Fluttertoast.showToast(msg: "Deleted permanently");
-                    loadLockedItems();
-                  },
-                  icon: const Icon(Icons.delete_forever,
-                      color: Colors.redAccent),
-                  label: const Text("DELETE",
-                      style: TextStyle(color: Colors.redAccent)),
-                ),
-              ],
-            ),
-          ),
+        builder: (ctx) => LocalMediaViewerPage(
+          items: viewerItems,
+          initialIndex: index,
+          primaryActionLabel: "UNLOCK",
+          primaryActionIcon: Icons.lock_open,
+          onPrimaryAction: (local) async {
+            final match = lockedItems.firstWhere((t) => t.id == local.id);
+            final success = await LockedManager.unlockItem(match);
+            if (success) {
+              eventController.sink.add(Event(EventType.assetMoved, []));
+              Fluttertoast.showToast(msg: "Unlocked to Gallery");
+              loadLockedItems();
+            }
+          },
+          onDeleteAction: (local) async {
+            final match = lockedItems.firstWhere((t) => t.id == local.id);
+            await LockedManager.deleteLockedItem(match);
+            Fluttertoast.showToast(msg: "Deleted permanently");
+            loadLockedItems();
+          },
         ),
       ),
     );
@@ -281,14 +284,13 @@ class _LockedPageState extends State<LockedPage> {
               }),
             ),
             const SizedBox(height: 40),
-            // Keypad
             Column(
               children: [
                 for (var row in [
                   ['1', '2', '3'],
                   ['4', '5', '6'],
                   ['7', '8', '9'],
-                  ['', '0', 'back'],
+                  [canUseBiometric ? 'bio' : '', '0', 'back'],
                 ])
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -297,6 +299,18 @@ class _LockedPageState extends State<LockedPage> {
                       children: row.map((key) {
                         if (key.isEmpty) {
                           return const SizedBox(width: 70, height: 70);
+                        }
+                        if (key == 'bio') {
+                          return SizedBox(
+                            width: 70,
+                            height: 70,
+                            child: IconButton(
+                              tooltip: "Biometric Unlock",
+                              icon: const Icon(Icons.fingerprint_rounded,
+                                  size: 32, color: nothingRed),
+                              onPressed: _tryBiometric,
+                            ),
+                          );
                         }
                         if (key == 'back') {
                           return SizedBox(
@@ -390,6 +404,37 @@ class _LockedPageState extends State<LockedPage> {
                   }
                 });
               },
+            )
+          else
+            PopupMenuButton<String>(
+              color: const Color.fromRGBO(30, 30, 30, 1),
+              onSelected: (val) {
+                if (val == 'change_pin') {
+                  setState(() {
+                    isUnlocked = false;
+                    isSettingPin = true;
+                    setupPinFirst = '';
+                    enteredPin = '';
+                  });
+                } else if (val == 'lock_now') {
+                  setState(() {
+                    isUnlocked = false;
+                    enteredPin = '';
+                  });
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'change_pin',
+                  child: Text("Change 4-Digit PIN",
+                      style: mainTextStyle(TextStyleType.popUpMenu)),
+                ),
+                PopupMenuItem(
+                  value: 'lock_now',
+                  child: Text("Lock Vault Now",
+                      style: mainTextStyle(TextStyleType.popUpMenu)),
+                ),
+              ],
             ),
         ],
       ),
@@ -431,7 +476,7 @@ class _LockedPageState extends State<LockedPage> {
                         if (isSelectionMode) {
                           toggleSelection(item.id);
                         } else {
-                          openPreview(item);
+                          openPreview(index);
                         }
                       },
                       child: Stack(
@@ -444,8 +489,10 @@ class _LockedPageState extends State<LockedPage> {
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Container(
                                 color: Colors.grey[900],
-                                child: const Icon(
-                                  Icons.broken_image,
+                                child: Icon(
+                                  item.isVideo
+                                      ? Icons.videocam_outlined
+                                      : Icons.broken_image,
                                   color: Colors.white38,
                                 ),
                               ),
@@ -455,18 +502,15 @@ class _LockedPageState extends State<LockedPage> {
                             const Positioned(
                               bottom: 4,
                               right: 4,
-                              child: Icon(
-                                Icons.play_circle_fill,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
+                              child: Icon(Icons.play_circle_fill,
+                                  color: Colors.white70, size: 20),
                             ),
                           if (isSelected)
                             Container(
                               decoration: BoxDecoration(
                                 color: Colors.black.withOpacity(0.4),
-                                border: Border.all(
-                                    color: Colors.white, width: 2),
+                                border:
+                                    Border.all(color: Colors.white, width: 2),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: const Center(
@@ -482,8 +526,7 @@ class _LockedPageState extends State<LockedPage> {
       bottomNavigationBar: isSelectionMode
           ? Container(
               color: const Color.fromRGBO(24, 28, 30, 1),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: SafeArea(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -491,10 +534,8 @@ class _LockedPageState extends State<LockedPage> {
                     TextButton.icon(
                       onPressed: unlockSelected,
                       icon: const Icon(Icons.lock_open, color: Colors.white),
-                      label: Text(
-                        "UNLOCK (${selectedIds.length})",
-                        style: mainTextStyle(TextStyleType.buttonText),
-                      ),
+                      label: Text("UNLOCK (${selectedIds.length})",
+                          style: mainTextStyle(TextStyleType.buttonText)),
                     ),
                     TextButton.icon(
                       onPressed: deleteSelectedPermanently,
@@ -517,4 +558,30 @@ class _LockedPageState extends State<LockedPage> {
           : null,
     );
   }
+
+  @override
+  void onDetached() {}
+
+  @override
+  void onHidden() {}
+
+  @override
+  void onInactive() {}
+
+  @override
+  void onPaused() {
+    bool autoLock = true;
+    try {
+      autoLock = sharedPref.get(SharedPrefKeys.autoLockVault) == true;
+    } catch (_) {}
+    if (autoLock && isUnlocked && mounted) {
+      setState(() {
+        isUnlocked = false;
+        enteredPin = '';
+      });
+    }
+  }
+
+  @override
+  void onResumed() {}
 }

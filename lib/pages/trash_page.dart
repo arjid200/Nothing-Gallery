@@ -4,6 +4,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:nothing_gallery/classes/classes.dart';
 import 'package:nothing_gallery/constants/constants.dart';
 import 'package:nothing_gallery/main.dart';
+import 'package:nothing_gallery/pages/local_media_viewer.dart';
 import 'package:nothing_gallery/style.dart';
 
 class TrashPage extends StatefulWidget {
@@ -18,24 +19,39 @@ class _TrashPageState extends State<TrashPage> {
   Set<String> selectedIds = {};
   bool isSelectionMode = false;
   bool isLoading = true;
+  int totalBytes = 0;
+  int retentionDays = 30;
 
   @override
   void initState() {
     super.initState();
+    try {
+      retentionDays = sharedPref.get(SharedPrefKeys.trashRetentionDays) as int;
+    } catch (_) {}
     loadTrash();
   }
 
   Future<void> loadTrash() async {
     setState(() => isLoading = true);
     final items = await TrashManager.getTrashedItems();
+    final bytes = await TrashManager.getTotalTrashBytes();
     if (mounted) {
       setState(() {
         trashedItems = items;
+        totalBytes = bytes;
         selectedIds.clear();
         isSelectionMode = false;
         isLoading = false;
       });
     }
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return "0 B";
+    if (bytes < 1024 * 1024) {
+      return "${(bytes / 1024).toStringAsFixed(0)} KB";
+    }
+    return "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB";
   }
 
   void toggleSelection(String id) {
@@ -160,75 +176,42 @@ class _TrashPageState extends State<TrashPage> {
     }
   }
 
-  void openPreview(TrashedItem item) {
+  void openPreview(int index) {
+    final viewerItems = trashedItems
+        .map((e) => LocalMediaItem(
+              id: e.id,
+              filename: e.filename,
+              localPath: e.localPath,
+              isVideo: e.isVideo,
+            ))
+        .toList();
+
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (ctx) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
-            backgroundColor: Colors.black,
-            title: Text(
-              item.filename,
-              style: mainTextStyle(TextStyleType.picturesDateTaken),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              child: Image.file(
-                File(item.localPath),
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Icon(
-                  Icons.broken_image,
-                  color: Colors.white54,
-                  size: 60,
-                ),
-              ),
-            ),
-          ),
-          bottomNavigationBar: Container(
-            color: const Color.fromRGBO(24, 28, 30, 1),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final success =
-                        await TrashManager.restoreMultipleItems([item]);
-                    if (success) {
-                      Fluttertoast.showToast(msg: "Restored");
-                      eventController.sink
-                          .add(Event(EventType.assetMoved, []));
-                      loadTrash();
-                    }
-                  },
-                  icon: const Icon(Icons.restore, color: Colors.white),
-                  label: Text("RESTORE",
-                      style: mainTextStyle(TextStyleType.buttonText)),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final success =
-                        await TrashManager.permanentlyDeleteMultiple([item]);
-                    if (success) {
-                      Fluttertoast.showToast(msg: "Deleted permanently");
-                    }
-                    loadTrash();
-                  },
-                  icon: const Icon(Icons.delete_forever,
-                      color: Colors.redAccent),
-                  label: const Text(
-                    "DELETE",
-                    style: TextStyle(color: Colors.redAccent),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        builder: (ctx) => LocalMediaViewerPage(
+          items: viewerItems,
+          initialIndex: index,
+          primaryActionLabel: "RESTORE",
+          primaryActionIcon: Icons.restore,
+          onPrimaryAction: (local) async {
+            final match = trashedItems.firstWhere((t) => t.id == local.id);
+            final success = await TrashManager.restoreMultipleItems([match]);
+            if (success) {
+              Fluttertoast.showToast(msg: "Restored");
+              eventController.sink.add(Event(EventType.assetMoved, []));
+              loadTrash();
+            }
+          },
+          onDeleteAction: (local) async {
+            final match = trashedItems.firstWhere((t) => t.id == local.id);
+            final success =
+                await TrashManager.permanentlyDeleteMultiple([match]);
+            if (success) {
+              Fluttertoast.showToast(msg: "Deleted permanently");
+            }
+            loadTrash();
+          },
         ),
       ),
     );
@@ -245,14 +228,12 @@ class _TrashPageState extends State<TrashPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isSelectionMode
-                  ? "${selectedIds.length} SELECTED"
-                  : "TRASH",
+              isSelectionMode ? "${selectedIds.length} SELECTED" : "TRASH",
               style: mainTextStyle(TextStyleType.pageTitle),
             ),
             if (!isSelectionMode)
               Text(
-                "Kept for 30 days before permanent deletion",
+                "Kept $retentionDays days • ${_formatBytes(totalBytes)}",
                 style: mainTextStyle(TextStyleType.albumTitle3)
                     .copyWith(color: Colors.white54),
               ),
@@ -322,6 +303,9 @@ class _TrashPageState extends State<TrashPage> {
                   itemBuilder: (ctx, index) {
                     final item = trashedItems[index];
                     final isSelected = selectedIds.contains(item.id);
+                    final daysLeft = (retentionDays -
+                            DateTime.now().difference(item.deletedAt).inDays)
+                        .clamp(0, retentionDays);
 
                     return GestureDetector(
                       onLongPress: () => toggleSelection(item.id),
@@ -329,7 +313,7 @@ class _TrashPageState extends State<TrashPage> {
                         if (isSelectionMode) {
                           toggleSelection(item.id);
                         } else {
-                          openPreview(item);
+                          openPreview(index);
                         }
                       },
                       child: Stack(
@@ -342,10 +326,31 @@ class _TrashPageState extends State<TrashPage> {
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Container(
                                 color: Colors.grey[900],
-                                child: const Icon(
-                                  Icons.broken_image,
+                                child: Icon(
+                                  item.isVideo
+                                      ? Icons.videocam_outlined
+                                      : Icons.broken_image,
                                   color: Colors.white38,
                                 ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 4,
+                            left: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                "${daysLeft}d",
+                                style: const TextStyle(
+                                    fontSize: 10,
+                                    color: Colors.white70,
+                                    fontWeight: FontWeight.bold),
                               ),
                             ),
                           ),

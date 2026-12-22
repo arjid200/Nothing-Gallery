@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:photo_view/photo_view.dart';
+import 'package:video_player/video_player.dart';
 
 import 'package:nothing_gallery/classes/classes.dart';
 import 'package:nothing_gallery/model/model.dart';
@@ -35,16 +38,17 @@ class MyApp extends StatelessWidget {
             create: (_) => ImageSelection(),
           )
         ],
-        child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            title: 'Nothing Gallery',
-            theme: FlexThemeData.dark(
-              useMaterial3: true,
-              scheme: FlexScheme.hippieBlue,
-              darkIsTrueBlack: true,
-            ),
-            // TODO: add light/dark Theme:
-            home: const MainApp()));
+        child: Consumer<AppStatus>(
+          builder: (context, appStatus, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              title: 'Nothing Gallery',
+              theme: FlexThemeData.dark(
+                useMaterial3: true,
+                scheme: FlexScheme.hippieBlue,
+                darkIsTrueBlack: appStatus.amoledBlack,
+              ),
+              home: const MainApp()),
+        ));
   }
 }
 
@@ -89,12 +93,28 @@ class _MainState extends State<MainApp> {
         permissionChecked = permissionGranted = true;
         WidgetsBinding.instance.addPostFrameCallback((timeStamp) async {
           Provider.of<AppStatus>(context, listen: false).initialize();
+          final intentInfo = await NativeGallery.getInitialIntent();
+          final String? resolvedPath = intentInfo['resolvedPath'] as String?;
+          final String? mimeType = intentInfo['mimeType'] as String?;
+          if (resolvedPath != null &&
+              await File(resolvedPath).exists() &&
+              mounted) {
+            Navigator.of(context).pushReplacement(MaterialPageRoute(
+              builder: (_) => _ExternalIntentViewer(
+                filePath: resolvedPath,
+                isVideo: (mimeType ?? '').startsWith('video/'),
+              ),
+            ));
+            return;
+          }
           await Provider.of<AlbumInfoList>(context, listen: false)
               .refreshAlbums();
 
-          setState(() {
-            initialized = true;
-          });
+          if (mounted) {
+            setState(() {
+              initialized = true;
+            });
+          }
         });
       });
     } else {
@@ -145,5 +165,68 @@ class _MainState extends State<MainApp> {
                             const Image(image: AssetImage('assets/icon.png')),
                       ))))
         ]));
+  }
+}
+
+class _ExternalIntentViewer extends StatefulWidget {
+  final String filePath;
+  final bool isVideo;
+
+  const _ExternalIntentViewer({
+    required this.filePath,
+    required this.isVideo,
+  });
+
+  @override
+  State<_ExternalIntentViewer> createState() => _ExternalIntentViewerState();
+}
+
+class _ExternalIntentViewerState extends State<_ExternalIntentViewer> {
+  VideoPlayerController? _vc;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isVideo) {
+      _vc = VideoPlayerController.file(File(widget.filePath))
+        ..initialize().then((_) {
+          if (mounted) {
+            setState(() => _ready = true);
+            _vc?.play();
+          }
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    _vc?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: Text(widget.filePath.split('/').last),
+      ),
+      body: widget.isVideo
+          ? (_ready && _vc != null
+              ? Center(
+                  child: AspectRatio(
+                    aspectRatio: _vc!.value.aspectRatio,
+                    child: VideoPlayer(_vc!),
+                  ),
+                )
+              : const Center(
+                  child: CircularProgressIndicator(color: Colors.white)))
+          : PhotoView(
+              backgroundDecoration: const BoxDecoration(color: Colors.black),
+              imageProvider: FileImage(File(widget.filePath)),
+            ),
+    );
   }
 }

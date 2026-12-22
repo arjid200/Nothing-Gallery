@@ -1,7 +1,10 @@
 enum SelectedImageMenu {
-  // copyTo(text: 'COPY TO'),
   moveTo(text: 'MOVE TO'),
-  lock(text: 'LOCK (HIDE)');
+  copyTo(text: 'COPY TO'),
+  favorite(text: 'TOGGLE FAVORITE'),
+  lock(text: 'LOCK (HIDE)'),
+  shareNoExif(text: 'SHARE (STRIP EXIF)'),
+  collage(text: 'CREATE COLLAGE');
 
   const SelectedImageMenu({required this.text});
   final String text;

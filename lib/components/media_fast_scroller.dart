@@ -4,8 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:provider/provider.dart';
 
 import 'package:nothing_gallery/components/components.dart';
+import 'package:nothing_gallery/model/model.dart';
 import 'package:nothing_gallery/style.dart';
 
 const List<String> _monthAbrev = [
@@ -557,8 +559,9 @@ class _MediaFastScrollerState extends State<MediaFastScroller> {
 }
 
 /// Shared date-grouped virtualized sliver grid with Google Photos-style fast
-/// scrolling and pull-to-refresh.
-class DateGroupedMediaGrid extends StatelessWidget {
+/// scrolling, pull-to-refresh, pinch-to-zoom column scaling, and tap-header
+/// day selection.
+class DateGroupedMediaGrid extends StatefulWidget {
   static const double headerHeight = 46.0;
   static const double gridSpacing = 2.0;
   static const double sectionBottomPadding = 10.0;
@@ -567,6 +570,7 @@ class DateGroupedMediaGrid extends StatelessWidget {
   final List<DateSection> sections;
   final int crossAxisCount;
   final Future<void> Function() onRefresh;
+  final void Function(int nextColCount)? onColumnCountChanged;
   final bool favoritePage;
   final bool thumbnailSelection;
   final Widget? emptyState;
@@ -577,94 +581,181 @@ class DateGroupedMediaGrid extends StatelessWidget {
     required this.sections,
     required this.crossAxisCount,
     required this.onRefresh,
+    this.onColumnCountChanged,
     this.favoritePage = false,
     this.thumbnailSelection = false,
     this.emptyState,
   });
 
   @override
+  State<DateGroupedMediaGrid> createState() => _DateGroupedMediaGridState();
+}
+
+class _DateGroupedMediaGridState extends State<DateGroupedMediaGrid> {
+  int _scaleBaseCols = 4;
+  bool _scaleTriggered = false;
+
+  void _onScaleStart(ScaleStartDetails details) {
+    if (details.pointerCount >= 2) {
+      _scaleBaseCols = widget.crossAxisCount;
+      _scaleTriggered = false;
+    }
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (widget.onColumnCountChanged == null || _scaleTriggered) return;
+    if (details.pointerCount < 2) return;
+
+    if (details.scale > 1.28 && _scaleBaseCols > 2) {
+      _scaleTriggered = true;
+      HapticFeedback.selectionClick();
+      widget.onColumnCountChanged!(_scaleBaseCols - 1);
+    } else if (details.scale < 0.76 && _scaleBaseCols < 5) {
+      _scaleTriggered = true;
+      HapticFeedback.selectionClick();
+      widget.onColumnCountChanged!(_scaleBaseCols + 1);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final DateSliverOffsetIndex offsetIndex = DateSliverOffsetIndex.build(
-          sections: sections,
+          sections: widget.sections,
           viewportWidth: constraints.maxWidth,
-          crossAxisCount: crossAxisCount,
-          crossAxisSpacing: gridSpacing,
-          mainAxisSpacing: gridSpacing,
-          headerHeight: headerHeight,
-          sectionBottomPadding: sectionBottomPadding,
+          crossAxisCount: widget.crossAxisCount,
+          crossAxisSpacing: DateGroupedMediaGrid.gridSpacing,
+          mainAxisSpacing: DateGroupedMediaGrid.gridSpacing,
+          headerHeight: DateGroupedMediaGrid.headerHeight,
+          sectionBottomPadding: DateGroupedMediaGrid.sectionBottomPadding,
         );
 
-        return MediaFastScroller(
-          scrollController: controller,
-          labelBuilder: (docY) => offsetIndex.labelForOffset(docY),
-          child: RefreshIndicator(
-            color: Colors.red,
-            onRefresh: onRefresh,
-            child: sections.isEmpty && emptyState != null
-                ? CustomScrollView(
-                    controller: controller,
-                    primary: false,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: emptyState!,
-                      ),
-                    ],
-                  )
-                : CustomScrollView(
-                    controller: controller,
-                    primary: false,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      for (final section in sections) ...[
-                        SliverFixedExtentList(
-                          itemExtent: headerHeight,
-                          delegate: SliverChildBuilderDelegate(
-                            (ctx, _) => Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                              child: Align(
-                                alignment: Alignment.bottomLeft,
-                                child: Text(
-                                  section.headerLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: mainTextStyle(
-                                      TextStyleType.picturesDateTaken),
-                                ),
-                              ),
-                            ),
-                            childCount: 1,
-                          ),
-                        ),
-                        SliverPadding(
-                          padding: const EdgeInsets.only(
-                              bottom: sectionBottomPadding),
-                          sliver: SliverGrid(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: crossAxisCount,
-                              crossAxisSpacing: gridSpacing,
-                              mainAxisSpacing: gridSpacing,
-                              childAspectRatio: 1.0,
-                            ),
-                            delegate: SliverChildBuilderDelegate(
-                              (ctx, index) => GridItemWidget(
-                                context: context,
-                                asset: section.assets[index],
-                                favoritePage: favoritePage,
-                                thumbnailSelection: thumbnailSelection,
-                              ),
-                              childCount: section.assets.length,
-                            ),
-                          ),
+        final imageSelection = Provider.of<ImageSelection>(context);
+
+        return GestureDetector(
+          onScaleStart: widget.onColumnCountChanged != null ? _onScaleStart : null,
+          onScaleUpdate: widget.onColumnCountChanged != null ? _onScaleUpdate : null,
+          child: MediaFastScroller(
+            scrollController: widget.controller,
+            labelBuilder: (docY) => offsetIndex.labelForOffset(docY),
+            child: RefreshIndicator(
+              color: Colors.red,
+              onRefresh: widget.onRefresh,
+              child: widget.sections.isEmpty && widget.emptyState != null
+                  ? CustomScrollView(
+                      controller: widget.controller,
+                      primary: false,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: widget.emptyState!,
                         ),
                       ],
-                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                    ],
-                  ),
+                    )
+                  : CustomScrollView(
+                      controller: widget.controller,
+                      primary: false,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        for (final section in widget.sections) ...[
+                          SliverFixedExtentList(
+                            itemExtent: DateGroupedMediaGrid.headerHeight,
+                            delegate: SliverChildBuilderDelegate(
+                              (ctx, _) {
+                                final sectionIds =
+                                    section.assets.map((a) => a.id).toList();
+                                final bool allSelected =
+                                    imageSelection.selectionMode &&
+                                        sectionIds.isNotEmpty &&
+                                        sectionIds.every((id) => imageSelection
+                                            .selectedIds
+                                            .contains(id));
+
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: imageSelection.selectionMode
+                                      ? () {
+                                          if (allSelected) {
+                                            imageSelection
+                                                .removeSelection(sectionIds);
+                                          } else {
+                                            imageSelection
+                                                .addSelection(sectionIds);
+                                          }
+                                        }
+                                      : null,
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        if (imageSelection.selectionMode) ...[
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 8, bottom: 2),
+                                            child: Icon(
+                                              allSelected
+                                                  ? Icons.check_circle_rounded
+                                                  : Icons
+                                                      .radio_button_unchecked_rounded,
+                                              size: 18,
+                                              color: allSelected
+                                                  ? Colors.redAccent
+                                                  : Colors.white54,
+                                            ),
+                                          ),
+                                        ],
+                                        Expanded(
+                                          child: Text(
+                                            section.headerLabel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: mainTextStyle(TextStyleType
+                                                .picturesDateTaken),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                              childCount: 1,
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.only(
+                                bottom:
+                                    DateGroupedMediaGrid.sectionBottomPadding),
+                            sliver: SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: widget.crossAxisCount,
+                                crossAxisSpacing:
+                                    DateGroupedMediaGrid.gridSpacing,
+                                mainAxisSpacing:
+                                    DateGroupedMediaGrid.gridSpacing,
+                                childAspectRatio: 1.0,
+                              ),
+                              delegate: SliverChildBuilderDelegate(
+                                (ctx, index) => GridItemWidget(
+                                  context: context,
+                                  asset: section.assets[index],
+                                  favoritePage: widget.favoritePage,
+                                  thumbnailSelection: widget.thumbnailSelection,
+                                ),
+                                childCount: section.assets.length,
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                      ],
+                    ),
+            ),
           ),
         );
       },

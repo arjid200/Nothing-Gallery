@@ -65,9 +65,17 @@ class GridItemWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool selectionMode =
+        context.select<ImageSelection, bool>((s) => s.selectionMode);
+    final bool isSelected = context.select<ImageSelection, bool>(
+        (s) => s.selectionMode && s.selectedIds.contains(asset.id));
+    final bool isFavorite = context.select<AppStatus, bool>(
+        (s) => !favoritePage && s.favoriteIds.contains(asset.id));
+
     String duration = '';
     final String lowerTitle = (asset.title ?? '').toLowerCase();
-    final bool isGif = asset.type == AssetType.image && lowerTitle.endsWith('.gif');
+    final bool isGif =
+        asset.type == AssetType.image && lowerTitle.endsWith('.gif');
     final bool isRaw = asset.type == AssetType.image &&
         (lowerTitle.endsWith('.dng') ||
             lowerTitle.endsWith('.raw') ||
@@ -81,127 +89,109 @@ class GridItemWidget extends StatelessWidget {
       }
     }
 
-    return Consumer<ImageSelection>(builder: (context, imageSelection, child) {
-      ImageWidgetStatus status = ImageWidgetStatus.normal;
-      if (imageSelection.selectionMode) {
-        status = imageSelection.selectedIds.contains(asset.id)
-            ? ImageWidgetStatus.selected
-            : ImageWidgetStatus.unselected;
-      }
+    final Widget thumb = ThumbnailWidget(
+      asset: asset,
+      radius: isSelected ? 10 : radius,
+      isOriginal: false,
+    );
 
-      return Stack(
-        children: <Widget>[
-          AnimatedScale(
-            scale: status == ImageWidgetStatus.selected ? 0.86 : 1.0,
-            duration: const Duration(milliseconds: 200),
-            curve: MotionCurves.springBack,
-            child: Hero(
-                tag: asset.id,
-                child: ThumbnailWidget(
-                    asset: asset,
-                    radius: status == ImageWidgetStatus.selected ? 10 : radius,
-                    isOriginal: false)),
-          ),
-          Positioned.fill(
-            child: Material(
-              color: status == ImageWidgetStatus.selected
-                  ? Colors.black38
-                  : Colors.transparent,
-              child: Consumer<AppStatus>(builder: (context, appStatus, child) {
-                return InkWell(
-                  customBorder: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(radius))),
-                  onTap: () {
-                    if (!appStatus.loading) onTap(imageSelection, appStatus);
-                  },
-                  onLongPress: () {
-                    if (!appStatus.loading) onLongPress(imageSelection);
-                  },
-                );
-              }),
+    return Stack(
+      children: <Widget>[
+        selectionMode
+            ? AnimatedScale(
+                scale: isSelected ? 0.86 : 1.0,
+                duration: const Duration(milliseconds: 160),
+                curve: MotionCurves.springBack,
+                child: thumb,
+              )
+            : thumb,
+        Positioned.fill(
+          child: Material(
+            color: isSelected ? Colors.black38 : Colors.transparent,
+            child: InkWell(
+              customBorder: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(radius))),
+              onTap: () {
+                final appStatus =
+                    Provider.of<AppStatus>(context, listen: false);
+                final imageSelection =
+                    Provider.of<ImageSelection>(context, listen: false);
+                if (!appStatus.loading) onTap(imageSelection, appStatus);
+              },
+              onLongPress: () {
+                final appStatus =
+                    Provider.of<AppStatus>(context, listen: false);
+                final imageSelection =
+                    Provider.of<ImageSelection>(context, listen: false);
+                if (!appStatus.loading) onLongPress(imageSelection);
+              },
             ),
           ),
-          Column(
-            children: [
-              Row(
-                children: [
-                  //** video duration / GIF / RAW badge (Top Left) **//
-                  asset.type == AssetType.video
-                      ? Row(
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(2, 2, 0, 0),
-                              child: Icon(
-                                Icons.play_circle_rounded,
-                                size: 18,
-                              ),
-                            ),
-                            Text(" $duration",
-                                style:
-                                    mainTextStyle(TextStyleType.videoDuration))
-                          ],
-                        )
-                      : (isGif || isRaw)
-                          ? Container(
-                              margin: const EdgeInsets.all(4),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: Colors.black54,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                isGif ? 'GIF' : 'RAW',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            )
-                          : Container(),
-                  const Spacer(),
-                  //** selection status (Top right) **//
-                  status == ImageWidgetStatus.normal
-                      ? Container()
-                      : Icon(
-                          status == ImageWidgetStatus.selected
-                              ? Icons.check_circle
-                              : Icons.circle_outlined,
-                          size: 22,
-                          color: status == ImageWidgetStatus.selected
-                              ? Colors.grey.shade200
-                              : Colors.grey.shade500,
+        ),
+        Column(
+          children: [
+            Row(
+              children: [
+                //** video duration / GIF / RAW badge (Top Left) **//
+                if (asset.type == AssetType.video)
+                  Row(
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(2, 2, 0, 0),
+                        child: Icon(
+                          Icons.play_circle_rounded,
+                          size: 18,
                         ),
-                ],
-              ),
-              const Spacer(),
+                      ),
+                      Text(" $duration",
+                          style: mainTextStyle(TextStyleType.videoDuration))
+                    ],
+                  )
+                else if (isGif || isRaw)
+                  Container(
+                    margin: const EdgeInsets.all(4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      isGif ? 'GIF' : 'RAW',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                //** selection status (Top right) **//
+                if (selectionMode)
+                  Icon(
+                    isSelected ? Icons.check_circle : Icons.circle_outlined,
+                    size: 22,
+                    color: isSelected
+                        ? Colors.grey.shade200
+                        : Colors.grey.shade500,
+                  ),
+              ],
+            ),
+            const Spacer(),
+            if (isFavorite)
               Row(
                 children: [
-                  Consumer<AppStatus>(builder: (context, appStatus, child) {
-                    //** favorite (Bottom left) **//
-                    if (!favoritePage &&
-                        appStatus.favoriteIds.contains(asset.id)) {
-                      return Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: Icon(Icons.favorite_rounded,
-                                size: 20, color: Colors.red.shade400),
-                          )
-                        ],
-                      );
-                    }
-                    return Container();
-                  }),
+                  Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(Icons.favorite_rounded,
+                        size: 20, color: Colors.red.shade400),
+                  ),
                   const Spacer()
                 ],
               )
-            ],
-          )
-        ],
-      );
-    });
+          ],
+        )
+      ],
+    );
   }
 }

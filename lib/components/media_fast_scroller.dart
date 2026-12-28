@@ -591,9 +591,66 @@ class DateGroupedMediaGrid extends StatefulWidget {
   State<DateGroupedMediaGrid> createState() => _DateGroupedMediaGridState();
 }
 
+class _FlatGridEntry {
+  final DateSection? headerSection;
+  final List<AssetEntity>? rowAssets;
+  final bool isLastRowOfSection;
+
+  const _FlatGridEntry.header(this.headerSection)
+      : rowAssets = null,
+        isLastRowOfSection = false;
+
+  const _FlatGridEntry.row(this.rowAssets, this.isLastRowOfSection)
+      : headerSection = null;
+}
+
 class _DateGroupedMediaGridState extends State<DateGroupedMediaGrid> {
   int _scaleBaseCols = 4;
   bool _scaleTriggered = false;
+
+  List<_FlatGridEntry> _flatEntries = const [];
+  DateSliverOffsetIndex _cachedOffsetIndex =
+      DateSliverOffsetIndex.build(sections: const [], viewportWidth: 0, crossAxisCount: 4);
+  double _lastWidth = -1;
+  int _lastCols = -1;
+  List<DateSection>? _lastSections;
+
+  void _rebuildCacheIfNeeded(double viewportWidth) {
+    if (identical(_lastSections, widget.sections) &&
+        _lastCols == widget.crossAxisCount &&
+        (_lastWidth - viewportWidth).abs() < 0.5) {
+      return;
+    }
+
+    _lastSections = widget.sections;
+    _lastCols = widget.crossAxisCount;
+    _lastWidth = viewportWidth;
+
+    _cachedOffsetIndex = DateSliverOffsetIndex.build(
+      sections: widget.sections,
+      viewportWidth: viewportWidth,
+      crossAxisCount: widget.crossAxisCount,
+      crossAxisSpacing: DateGroupedMediaGrid.gridSpacing,
+      mainAxisSpacing: DateGroupedMediaGrid.gridSpacing,
+      headerHeight: DateGroupedMediaGrid.headerHeight,
+      sectionBottomPadding: DateGroupedMediaGrid.sectionBottomPadding,
+    );
+
+    final List<_FlatGridEntry> entries = [];
+    final int cols = widget.crossAxisCount;
+    for (final section in widget.sections) {
+      entries.add(_FlatGridEntry.header(section));
+      final int len = section.assets.length;
+      for (int i = 0; i < len; i += cols) {
+        final int end = math.min(i + cols, len);
+        entries.add(_FlatGridEntry.row(
+          section.assets.sublist(i, end),
+          end == len,
+        ));
+      }
+    }
+    _flatEntries = entries;
+  }
 
   void _onScaleStart(ScaleStartDetails details) {
     if (details.pointerCount >= 2) {
@@ -621,28 +678,24 @@ class _DateGroupedMediaGridState extends State<DateGroupedMediaGrid> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final DateSliverOffsetIndex offsetIndex = DateSliverOffsetIndex.build(
-          sections: widget.sections,
-          viewportWidth: constraints.maxWidth,
-          crossAxisCount: widget.crossAxisCount,
-          crossAxisSpacing: DateGroupedMediaGrid.gridSpacing,
-          mainAxisSpacing: DateGroupedMediaGrid.gridSpacing,
-          headerHeight: DateGroupedMediaGrid.headerHeight,
-          sectionBottomPadding: DateGroupedMediaGrid.sectionBottomPadding,
-        );
+        final double width = constraints.maxWidth;
+        final int cols = widget.crossAxisCount;
+        _rebuildCacheIfNeeded(width);
 
-        final imageSelection = Provider.of<ImageSelection>(context);
+        const double spacing = DateGroupedMediaGrid.gridSpacing;
+        final double tileExtent =
+            math.max(1.0, (width - spacing * (cols - 1)) / cols);
 
         return GestureDetector(
           onScaleStart: widget.onColumnCountChanged != null ? _onScaleStart : null,
           onScaleUpdate: widget.onColumnCountChanged != null ? _onScaleUpdate : null,
           child: MediaFastScroller(
             scrollController: widget.controller,
-            labelBuilder: (docY) => offsetIndex.labelForOffset(docY),
+            labelBuilder: (docY) => _cachedOffsetIndex.labelForOffset(docY),
             child: RefreshIndicator(
               color: Colors.red,
               onRefresh: widget.onRefresh,
-              child: widget.sections.isEmpty && widget.emptyState != null
+              child: _flatEntries.isEmpty && widget.emptyState != null
                   ? CustomScrollView(
                       controller: widget.controller,
                       primary: false,
@@ -657,101 +710,53 @@ class _DateGroupedMediaGridState extends State<DateGroupedMediaGrid> {
                   : CustomScrollView(
                       controller: widget.controller,
                       primary: false,
+                      cacheExtent: 600,
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
-                        for (final section in widget.sections) ...[
-                          SliverFixedExtentList(
-                            itemExtent: DateGroupedMediaGrid.headerHeight,
-                            delegate: SliverChildBuilderDelegate(
-                              (ctx, _) {
-                                final sectionIds =
-                                    section.assets.map((a) => a.id).toList();
-                                final bool allSelected =
-                                    imageSelection.selectionMode &&
-                                        sectionIds.isNotEmpty &&
-                                        sectionIds.every((id) => imageSelection
-                                            .selectedIds
-                                            .contains(id));
-
-                                return GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: imageSelection.selectionMode
-                                      ? () {
-                                          if (allSelected) {
-                                            imageSelection
-                                                .removeSelection(sectionIds);
-                                          } else {
-                                            imageSelection
-                                                .addSelection(sectionIds);
-                                          }
-                                        }
-                                      : null,
-                                  child: Padding(
-                                    padding:
-                                        const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        if (imageSelection.selectionMode) ...[
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                                right: 8, bottom: 2),
-                                            child: Icon(
-                                              allSelected
-                                                  ? Icons.check_circle_rounded
-                                                  : Icons
-                                                      .radio_button_unchecked_rounded,
-                                              size: 18,
-                                              color: allSelected
-                                                  ? Colors.redAccent
-                                                  : Colors.white54,
-                                            ),
-                                          ),
-                                        ],
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (ctx, index) {
+                              final entry = _flatEntries[index];
+                              if (entry.headerSection != null) {
+                                return _DateHeaderTile(
+                                  section: entry.headerSection!,
+                                  height: DateGroupedMediaGrid.headerHeight,
+                                );
+                              }
+                              final row = entry.rowAssets!;
+                              final double bottomPad = entry.isLastRowOfSection
+                                  ? DateGroupedMediaGrid.sectionBottomPadding
+                                  : spacing;
+                              return Padding(
+                                padding: EdgeInsets.only(bottom: bottomPad),
+                                child: SizedBox(
+                                  height: tileExtent,
+                                  child: Row(
+                                    children: [
+                                      for (int c = 0; c < cols; c++) ...[
+                                        if (c > 0)
+                                          const SizedBox(width: spacing),
                                         Expanded(
-                                          child: Text(
-                                            section.headerLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: mainTextStyle(TextStyleType
-                                                .picturesDateTaken),
-                                          ),
+                                          child: c < row.length
+                                              ? GridItemWidget(
+                                                  context: context,
+                                                  asset: row[c],
+                                                  favoritePage:
+                                                      widget.favoritePage,
+                                                  thumbnailSelection:
+                                                      widget.thumbnailSelection,
+                                                )
+                                              : const SizedBox.shrink(),
                                         ),
                                       ],
-                                    ),
+                                    ],
                                   ),
-                                );
-                              },
-                              childCount: 1,
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: const EdgeInsets.only(
-                                bottom:
-                                    DateGroupedMediaGrid.sectionBottomPadding),
-                            sliver: SliverGrid(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: widget.crossAxisCount,
-                                crossAxisSpacing:
-                                    DateGroupedMediaGrid.gridSpacing,
-                                mainAxisSpacing:
-                                    DateGroupedMediaGrid.gridSpacing,
-                                childAspectRatio: 1.0,
-                              ),
-                              delegate: SliverChildBuilderDelegate(
-                                (ctx, index) => GridItemWidget(
-                                  context: context,
-                                  asset: section.assets[index],
-                                  favoritePage: widget.favoritePage,
-                                  thumbnailSelection: widget.thumbnailSelection,
                                 ),
-                                childCount: section.assets.length,
-                              ),
-                            ),
+                              );
+                            },
+                            childCount: _flatEntries.length,
                           ),
-                        ],
+                        ),
                         const SliverToBoxAdapter(child: SizedBox(height: 24)),
                       ],
                     ),
@@ -759,6 +764,75 @@ class _DateGroupedMediaGridState extends State<DateGroupedMediaGrid> {
           ),
         );
       },
+    );
+  }
+}
+
+class _DateHeaderTile extends StatelessWidget {
+  final DateSection section;
+  final double height;
+
+  const _DateHeaderTile({
+    required this.section,
+    required this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool selectionMode =
+        context.select<ImageSelection, bool>((s) => s.selectionMode);
+    final bool allSelected = context.select<ImageSelection, bool>((s) {
+      if (!s.selectionMode || section.assets.isEmpty) return false;
+      for (final a in section.assets) {
+        if (!s.selectedIds.contains(a.id)) return false;
+      }
+      return true;
+    });
+
+    return SizedBox(
+      height: height,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: selectionMode
+            ? () {
+                final imageSelection =
+                    Provider.of<ImageSelection>(context, listen: false);
+                final ids = section.assets.map((a) => a.id).toList();
+                if (allSelected) {
+                  imageSelection.removeSelection(ids);
+                } else {
+                  imageSelection.addSelection(ids);
+                }
+              }
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (selectionMode)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, bottom: 2),
+                  child: Icon(
+                    allSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 18,
+                    color: allSelected ? Colors.redAccent : Colors.white54,
+                  ),
+                ),
+              Expanded(
+                child: Text(
+                  section.headerLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: mainTextStyle(TextStyleType.picturesDateTaken),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

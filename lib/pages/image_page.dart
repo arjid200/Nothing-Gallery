@@ -137,11 +137,11 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
     return PhotoViewGalleryPageOptions(
         minScale: min(MediaQuery.of(context).size.width / w,
             MediaQuery.of(context).size.height / h),
-        imageProvider: AssetEntityImage(images[index], isOriginal: true,
-            loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return AssetEntityImage(images[index], isOriginal: false);
-        }).image);
+        imageProvider: AssetEntityImageProvider(
+          images[index],
+          isOriginal: false,
+          thumbnailSize: const ThumbnailSize(1920, 1920),
+        ));
   }
 
   Widget imagePageWrapper(Widget child) {
@@ -207,28 +207,26 @@ class _ImagePageWidgetState extends State<ImagePageWidget>
       final isGif = (current.title ?? '').toLowerCase().endsWith('.gif');
 
       return imagePageWrapper(Stack(children: <Widget>[
-        Hero(
-          tag: current.id,
-          child: RotatedBox(
-            quarterTurns: _quarterTurns,
-            child: PhotoViewGallery.builder(
-              pageController: widget.pageController,
-              loadingBuilder: (context, event) {
-                return Image(
-                    fit: BoxFit.contain,
-                    image: AssetEntityImageProvider(
-                      current,
-                      isOriginal: false,
-                    ));
-              },
-              allowImplicitScrolling: true,
-              itemCount: imageTotal,
-              builder: _buildItem,
-              onPageChanged: (newIdx) => setState(() {
-                index = newIdx;
-                _quarterTurns = 0;
-              }),
-            ),
+        RotatedBox(
+          quarterTurns: _quarterTurns,
+          child: PhotoViewGallery.builder(
+            pageController: widget.pageController,
+            loadingBuilder: (context, event) {
+              return Image(
+                  fit: BoxFit.contain,
+                  image: AssetEntityImageProvider(
+                    current,
+                    isOriginal: false,
+                    thumbnailSize: const ThumbnailSize.square(220),
+                  ));
+            },
+            allowImplicitScrolling: false,
+            itemCount: imageTotal,
+            builder: _buildItem,
+            onPageChanged: (newIdx) => setState(() {
+              index = newIdx;
+              _quarterTurns = 0;
+            }),
           ),
         ),
         AnimatedOpacity(

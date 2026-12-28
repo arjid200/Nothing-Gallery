@@ -330,14 +330,9 @@ class _AlbumsState extends LifecycleListenerState<AlbumsWidget>
                                     crossAxisCount: albumsCol,
                                     childAspectRatio: 0.85,
                                     children: albums
-                                        .asMap()
-                                        .entries
-                                        .map((entry) => MotionStaggeredItem(
-                                              index: entry.key,
-                                              child: AlbumWidget(
-                                                albumInfo: entry.value,
-                                                numCol: albumsCol,
-                                              ),
+                                        .map((albumInfo) => AlbumWidget(
+                                              albumInfo: albumInfo,
+                                              numCol: albumsCol,
                                             ))
                                         .toList())),
                           ],

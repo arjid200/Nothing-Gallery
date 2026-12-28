@@ -19,6 +19,8 @@ late SharedPref sharedPref;
 late StreamController<Event> eventController;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSize = 2500;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   sharedPref = await SharedPref.create();
   eventController = StreamController<Event>.broadcast();
 

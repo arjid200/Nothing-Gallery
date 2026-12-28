@@ -185,7 +185,7 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
       bool firstBatch = true;
 
       while (assets.length < recent.assetCount) {
-        final int batchSize = firstBatch ? 100 : 500;
+        final int batchSize = firstBatch ? 120 : 800;
         firstBatch = false;
 
         final List<AssetEntity> newAssets =
@@ -199,6 +199,7 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
         addAssetsToDateMap(dateMap, newAssets);
 
         if (mounted) setState(() {});
+        await Future.delayed(const Duration(milliseconds: 16));
       }
       images.sort((a, b) => b.createDateTime.compareTo(a.createDateTime));
     } finally {
@@ -208,6 +209,7 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
 
   Future<void> updateTimeline() async {
     final albumInfoList = Provider.of<AlbumInfoList>(context, listen: false);
+    final int prevCount = totalCount;
     await albumInfoList.refreshRecent();
     if (albumInfoList.recent == null) {
       return;
@@ -215,8 +217,12 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
     recent = albumInfoList.recent!;
     totalCount = recent.assetCount;
 
-    await checkRemovedAssets();
-    await checkNewAssets();
+    if (totalCount < prevCount) {
+      await checkRemovedAssets();
+    }
+    if (totalCount != prevCount || assets.isEmpty) {
+      await checkNewAssets();
+    }
   }
 
   List<DateSection> _computeSections(
@@ -405,135 +411,133 @@ class _PicturesState extends LifecycleListenerState<PicturesWidget>
   Widget build(BuildContext context) {
     super.build(context);
 
-    return Consumer3<ImageSelection, AppStatus, AlbumInfoList>(
-        builder: (context, imageSelection, appStatus, albumInfoList, child) {
-      final int timelineColCount = appStatus.timelineColCount;
-      final List<DateSection> sections =
-          _computeSections(appStatus, albumInfoList);
+    final bool selectionMode =
+        context.select<ImageSelection, bool>((s) => s.selectionMode);
+    final int timelineColCount =
+        context.select<AppStatus, int>((s) => s.timelineColCount);
+    final appStatus = Provider.of<AppStatus>(context, listen: false);
+    final albumInfoList = Provider.of<AlbumInfoList>(context, listen: false);
+    final imageSelection = Provider.of<ImageSelection>(context, listen: false);
 
-      return picturesPageWrapper(
-          imageSelection,
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Stack(
-              children: [
-                const Positioned.fill(
-                  child: IgnorePointer(
-                    child: MotionDotMatrixWave(height: 60),
+    context.select<AppStatus, int>((s) =>
+        s.excludedTimelineAlbums.length ^
+        (activeFilter == 'FAVORITES' ? s.favoriteIds.length : 0));
+
+    final List<DateSection> sections =
+        _computeSections(appStatus, albumInfoList);
+
+    return picturesPageWrapper(
+        imageSelection,
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 6),
+              child: Row(
+                children: [
+                  Text(
+                    'TIMELINE',
+                    style: mainTextStyle(TextStyleType.pageTitle),
                   ),
-                ),
-                Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 6),
-                    child: Row(
-                  children: [
-                    Text(
-                      'TIMELINE',
-                      style: mainTextStyle(TextStyleType.pageTitle),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    icon: Icon(
+                      timelineColCount == 4
+                          ? Icons.grid_view_rounded
+                          : timelineColCount == 3
+                              ? Icons.view_comfy_alt_outlined
+                              : timelineColCount == 5
+                                  ? Icons.apps_rounded
+                                  : Icons.view_column_outlined,
+                      size: 20,
+                      color: Colors.white70,
                     ),
-                    const SizedBox(width: 6),
+                    tooltip: "Grid columns: $timelineColCount",
+                    onPressed: () {
+                      final next =
+                          timelineColCount >= 5 ? 2 : timelineColCount + 1;
+                      appStatus.setTimelineColCount(next);
+                    },
+                  ),
+                  const Spacer(),
+                  if (selectionMode)
+                    SelectionMenu(
+                      assets: assets,
+                      showMore: true,
+                      currentAlbum: null,
+                    )
+                  else
                     IconButton(
-                      icon: Icon(
-                        timelineColCount == 4
-                            ? Icons.grid_view_rounded
-                            : timelineColCount == 3
-                                ? Icons.view_comfy_alt_outlined
-                                : timelineColCount == 5
-                                    ? Icons.apps_rounded
-                                    : Icons.view_column_outlined,
-                        size: 20,
-                        color: Colors.white70,
-                      ),
-                      tooltip: "Grid columns: $timelineColCount",
+                      tooltip: "Search, Places & Cleanup",
+                      icon: const Icon(Icons.search_rounded,
+                          color: Colors.white),
                       onPressed: () {
-                        final next = timelineColCount >= 5
-                            ? 2
-                            : timelineColCount + 1;
-                        appStatus.setTimelineColCount(next);
+                        Navigator.push(
+                          context,
+                          MotionPageRoute(
+                            page: SearchPage(allAssets: assets),
+                          ),
+                        );
                       },
                     ),
-                    const Spacer(),
-                    if (imageSelection.selectionMode)
-                      SelectionMenu(
-                        assets: assets,
-                        showMore: true,
-                        currentAlbum: null,
-                      )
-                    else
-                      IconButton(
-                        tooltip: "Search, Places & Cleanup",
-                        icon: const Icon(Icons.search_rounded,
-                            color: Colors.white),
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MotionPageRoute(
-                              page: SearchPage(allAssets: assets),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                )),
-              ],
-            ),
-            _buildFilterPills(appStatus),
-            _buildMemoriesStrip(),
-            Expanded(
-              child: Stack(
-                children: [
-                  DateGroupedMediaGrid(
-                    controller: _scrollController,
-                    sections: sections,
-                    crossAxisCount: timelineColCount,
-                    onColumnCountChanged: (next) =>
-                        appStatus.setTimelineColCount(next),
-                    onRefresh: updateTimeline,
-                    emptyState: activeFilter != 'ALL'
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const MotionPulseRing(
-                                  child: Icon(Icons.photo_library_outlined,
-                                      size: 42, color: Colors.white54),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'NO $activeFilter FOUND',
-                                  style: mainTextStyle(TextStyleType.gridPageTitle)
-                                      .copyWith(color: Colors.white38),
-                                ),
-                              ],
-                            ),
-                          )
-                        : null,
-                  ),
-                  Positioned(
-                    right: 16,
-                    bottom: 18,
-                    child: AnimatedScale(
-                      scale: _showScrollToTop ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 220),
-                      curve: MotionCurves.springBack,
-                      child: FloatingActionButton.small(
-                        heroTag: 'timeline_top_fab',
-                        backgroundColor: const Color.fromRGBO(28, 32, 36, 0.94),
-                        foregroundColor: Colors.white,
-                        onPressed: () {
-                          _scrollController.animateTo(
-                            0,
-                            duration: const Duration(milliseconds: 480),
-                            curve: MotionCurves.easeOutExpo,
-                          );
-                        },
-                        child: const Icon(Icons.keyboard_arrow_up_rounded),
-                      ),
+                ],
+              )),
+          _buildFilterPills(appStatus),
+          _buildMemoriesStrip(),
+          Expanded(
+            child: Stack(
+              children: [
+                DateGroupedMediaGrid(
+                  controller: _scrollController,
+                  sections: sections,
+                  crossAxisCount: timelineColCount,
+                  onColumnCountChanged: (next) =>
+                      appStatus.setTimelineColCount(next),
+                  onRefresh: updateTimeline,
+                  emptyState: activeFilter != 'ALL'
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const MotionPulseRing(
+                                child: Icon(Icons.photo_library_outlined,
+                                    size: 42, color: Colors.white54),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'NO $activeFilter FOUND',
+                                style: mainTextStyle(TextStyleType.gridPageTitle)
+                                    .copyWith(color: Colors.white38),
+                              ),
+                            ],
+                          ),
+                        )
+                      : null,
+                ),
+                Positioned(
+                  right: 16,
+                  bottom: 18,
+                  child: AnimatedScale(
+                    scale: _showScrollToTop ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: MotionCurves.springBack,
+                    child: FloatingActionButton.small(
+                      heroTag: 'timeline_top_fab',
+                      backgroundColor: const Color.fromRGBO(28, 32, 36, 0.94),
+                      foregroundColor: Colors.white,
+                      onPressed: () {
+                        _scrollController.animateTo(
+                          0,
+                          duration: const Duration(milliseconds: 480),
+                          curve: MotionCurves.easeOutExpo,
+                        );
+                      },
+                      child: const Icon(Icons.keyboard_arrow_up_rounded),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ]));
-    });
+          ),
+        ]));
   }
 
   @override

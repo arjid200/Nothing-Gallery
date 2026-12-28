@@ -201,7 +201,7 @@ class _ImageGridState extends LifecycleListenerState<ImageGridWidget> {
       final int targetCount = albumInfo.assetCount;
 
       while (cursor < targetCount) {
-        final int batchSize = firstBatch ? 100 : 500;
+        final int batchSize = firstBatch ? 120 : 800;
         firstBatch = false;
 
         final List<AssetEntity> newAssets =
@@ -222,6 +222,7 @@ class _ImageGridState extends LifecycleListenerState<ImageGridWidget> {
             images = orderedImages;
           });
         }
+        await Future.delayed(const Duration(milliseconds: 16));
       }
 
       if (mounted && (!clearFirst || nextAssets.isEmpty)) {
@@ -234,8 +235,6 @@ class _ImageGridState extends LifecycleListenerState<ImageGridWidget> {
           images = orderedImages;
         });
       }
-
-      _computeStorageSize(nextAssets);
     } finally {
       _isLoading = false;
     }

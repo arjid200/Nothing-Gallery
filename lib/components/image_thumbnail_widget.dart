@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:nothing_gallery/components/motion_kit.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 class ThumbnailWidget extends StatelessWidget {
@@ -7,11 +6,13 @@ class ThumbnailWidget extends StatelessWidget {
       {super.key,
       required this.asset,
       required this.radius,
-      required this.isOriginal});
+      required this.isOriginal,
+      this.thumbSize = 220});
 
   final double radius;
   final AssetEntity asset;
   final bool isOriginal;
+  final int thumbSize;
 
   @override
   Widget build(BuildContext context) {
@@ -21,24 +22,14 @@ class ThumbnailWidget extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             child: AssetEntityImage(
               asset,
-              isOriginal: isOriginal,
-              thumbnailSize: isOriginal ? null : const ThumbnailSize.square(280),
+              isOriginal: false,
+              thumbnailSize: ThumbnailSize.square(thumbSize),
               thumbnailFormat: ThumbnailFormat.jpeg,
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                if (wasSynchronouslyLoaded) return child;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (frame == null) MotionShimmer(borderRadius: radius),
-                    AnimatedOpacity(
-                      opacity: frame == null ? 0.0 : 1.0,
-                      duration: const Duration(milliseconds: 220),
-                      curve: MotionCurves.easeOutExpo,
-                      child: child,
-                    ),
-                  ],
-                );
+                if (wasSynchronouslyLoaded || frame != null) return child;
+                return const ColoredBox(color: Color(0xFF16181A));
               },
             )));
   }

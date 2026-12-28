@@ -214,7 +214,8 @@ class AlbumWidget extends StatelessWidget {
               ThumbnailWidget(
                   asset: albumInfo.thumbnailAsset,
                   radius: radius,
-                  isOriginal: true),
+                  isOriginal: false,
+                  thumbSize: 360),
               if (isPinned)
                 Positioned(
                   top: 6,

@@ -101,10 +101,14 @@ class _StoryPlayerPageState extends State<StoryPlayerPage>
                     child: Transform.scale(scale: scale, child: child),
                   );
                 },
-                child: AssetEntityImage(
-                  current,
-                  isOriginal: true,
+                child: Image(
+                  image: AssetEntityImageProvider(
+                    current,
+                    isOriginal: false,
+                    thumbnailSize: const ThumbnailSize(1440, 1440),
+                  ),
                   fit: BoxFit.contain,
+                  gaplessPlayback: true,
                 ),
               ),
             ),

@@ -143,7 +143,8 @@ class _CustomSortPageState extends State<CustomSortPage> {
                                         ThumbnailWidget(
                                             asset: albumInfo.thumbnailAsset,
                                             radius: 8.0,
-                                            isOriginal: true),
+                                            isOriginal: false,
+                                            thumbSize: 320),
                                         Padding(
                                           padding: albumsCol == 2
                                               ? const EdgeInsets.fromLTRB(
